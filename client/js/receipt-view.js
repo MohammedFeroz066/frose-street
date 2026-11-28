@@ -159,7 +159,7 @@
 
     var headerChildren = [
       el('div', { style: 'font-size: 13px; font-weight: 900; letter-spacing: 0.8px; color: #0F172A;' }, d.header),
-      el('div', { style: 'font-size: 15px; font-weight: 900; color: #5B0612; margin-top: 2px;' }, d.stallName),
+      el('div', { style: 'font-size: 15px; font-weight: 900; color: #0F172A; margin-top: 2px;' }, d.stallName),
     ];
     if (d.stallAddress) {
       headerChildren.push(el('div', { style: 'font-size: 11px; color: #334155; margin-top: 2px;' }, d.stallAddress));
@@ -407,7 +407,7 @@
     ctx.fillText(d.header, centerX, curY);
     curY += metrics.lineHeight;
 
-    ctx.fillStyle = '#5B0612';
+    ctx.fillStyle = '#0F172A';
     ctx.font = '900 ' + metrics.titleFontSize + 'px ' + fontFamily;
     ctx.fillText(d.stallName, centerX, curY);
     curY += metrics.lineHeight + 4;

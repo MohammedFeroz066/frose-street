@@ -3728,10 +3728,10 @@ html.modal-open {
 }
 
 .sett-quick-pill.active {
-  background: #700A18 !important;
-  border-color: #700A18 !important;
+  background: var(--accent-primary, #059669) !important;
+  border-color: var(--accent-primary, #059669) !important;
   color: #FFFFFF !important;
-  box-shadow: 0 2px 6px rgba(112, 10, 24, 0.3) !important;
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.3) !important;
 }
 
 /* Scroll Container - Smooth Native Scrolling */
@@ -3865,15 +3865,15 @@ html.modal-open {
 
 .sett-input:focus {
   outline: none;
-  border-color: #700A18;
-  background: #FFFFFF;
-  box-shadow: 0 0 0 3px rgba(112, 10, 24, 0.08);
+  border-color: var(--accent-primary, #059669);
+  background: var(--bg-surface, #FFFFFF);
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
 }
 
 .sett-btn-action {
   height: 42px;
   border-radius: 10px;
-  background: #700A18;
+  background: var(--accent-primary, #059669);
   color: #FFFFFF;
   font-weight: 800;
   font-size: 13px;

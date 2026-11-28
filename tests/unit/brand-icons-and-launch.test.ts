@@ -159,37 +159,46 @@ describe('BRAND-03: Cold-Launch Splash, Unified Header Lockups & app.js Fix', ()
     'admin.html',
   ];
 
-  it('implements CSP-safe cold-launch splash in client/js/launch-splash.js with sessionStorage guard', () => {
+  it('implements CSP-safe inline-SVG cold-launch splash in client/js/launch-splash.js with sessionStorage guard', () => {
     const splashPath = path.join(ROOT, 'client', 'js', 'launch-splash.js');
     expect(fs.existsSync(splashPath)).toBe(true);
     const src = fs.readFileSync(splashPath, 'utf8');
     expect(src).toContain('frose_cold_launch_v1');
     expect(src).toContain('sessionStorage');
-    expect(src).toContain('logo-lockup-dark.svg');
-    expect(src).toContain('logo-lockup-light.svg');
+    expect(src).toContain('createElementNS');
+    expect(src).toContain('http://www.w3.org/2000/svg');
+    expect(src).toContain('FROSE');
+    expect(src).toContain('STREET');
     expect(src).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML/);
+    expect(src).not.toMatch(/<use\b|stroke-dashoffset|clip-path/);
   });
 
-  it('defines cold-launch splash and reduced-motion styles in client/css/ui-kit.css', () => {
+  it('defines staged GPU-only cold-launch splash and reduced-motion styles in client/css/ui-kit.css', () => {
     const css = fs.readFileSync(path.join(ROOT, 'client', 'css', 'ui-kit.css'), 'utf8');
     expect(css).toContain('.frose-launch-splash');
+    expect(css).toContain('.frose-launch-emblem');
+    expect(css).toContain('.frose-launch-wordmark');
+    expect(css).toContain('.frose-launch-shimmer-bar');
     expect(css).toContain('prefers-reduced-motion');
+    expect(css).not.toMatch(/stroke-dashoffset|clip-path/);
   });
 
-  it('loads launch-splash.js on entry pages and precaches it in client/sw.js', () => {
+  it('loads launch-splash.js on all 6 entry pages and precaches it in client/sw.js', () => {
     const sw = fs.readFileSync(path.join(ROOT, 'client', 'sw.js'), 'utf8');
     expect(sw).toContain('/js/launch-splash.js');
 
-    for (const entry of ['index.html', 'login.html', 'billing.html']) {
+    for (const entry of ['index.html', 'login.html', 'billing.html', 'kitchen.html', 'packaging.html', 'admin.html']) {
       const html = fs.readFileSync(path.join(ROOT, 'client', entry), 'utf8');
       expect(html, `${entry} missing launch-splash.js`).toContain('/js/launch-splash.js');
     }
   });
 
-  it('uses unified /icons/frose-mark.svg brand lockups across all 8 portal HTML pages', () => {
+  it('uses direct inline SVG brand emblem lockups across all 8 portal HTML pages (no <use>, clip-path, or stroke-dashoffset)', () => {
     for (const file of portalHtmlFiles) {
       const html = fs.readFileSync(path.join(ROOT, 'client', file), 'utf8');
-      expect(html, `${file} missing unified frose-mark.svg header lockup`).toContain('/icons/frose-mark.svg');
+      expect(html, `${file} missing frose-brand-emblem-tile`).toContain('frose-brand-emblem-tile');
+      expect(html, `${file} missing inline SVG emblem viewBox`).toContain('viewBox="0 0 120 120"');
+      expect(html, `${file} must not use <use>`).not.toMatch(/<use\b/);
     }
   });
 

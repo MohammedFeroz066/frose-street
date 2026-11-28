@@ -488,3 +488,14 @@ All Step 1E PostgreSQL 16 Row-Level Security (RLS), least-privilege `app_user` i
   - `pnpm vitest run tests/integration --fileParallelism=false`: **8/8 files, 15/15 tests passed** on PostgreSQL 16
   - Live Playwright Chromium (`390x844` and `1280x800` across Light, Dark, and Sunlight themes): verified cold-launch splash renders on fresh session (`logo-lockup-light.svg` in Light, `logo-lockup-dark.svg` in Dark), disappears cleanly within `<= 1.2s`, does NOT replay on reload, all brand images load (`naturalWidth > 0`, `0` broken images), `0` console errors, `0` page errors, `0` CSP violations, `0` unexpected HTTP `>=400`, `0px` horizontal overflow, and `0` `.frose-nav-back` targets `<44x44px`. Proof screenshots saved in `_brand_launch_screenshots/`.
 - **Next Permitted Step:** **Brand Identity & Cold-Launch Animation (`feat/brand-icons-and-launch-animation`) COMPLETE (Gate Stop).** Committed locally on `feat/brand-icons-and-launch-animation`; awaiting explicit Project Head approval before merging or pushing to `master`.
+
+### Post-Merge Inline-SVG & Entry-Page Upgrade (`feat/brand-icons-and-launch-animation`)
+- **Delta Implemented:**
+  - Upgraded `client/js/launch-splash.js` and `client/css/ui-kit.css` to render direct inline `<svg>` shapes via `createElementNS` (zero `<use>`, `stroke-dashoffset`, `clip-path`, or raw HTML injection) with staged GPU-only `transform`/`opacity` choreography: emblem settle (`0–280ms`), `FROSE STREET` wordmark glide (`200–520ms`), emerald shimmer sweep (`0–780ms`), and smooth exit (`pointer-events: none`).
+  - Added `/js/launch-splash.js?v=1.0.0` to `kitchen.html`, `packaging.html`, and `admin.html` (completing all 6 entry pages: `index.html`, `login.html`, `billing.html`, `kitchen.html`, `packaging.html`, `admin.html`).
+  - Replaced `<img src="/icons/frose-mark.svg">` inside `.frose-brand-emblem-tile` across all 8 portal HTML files with direct inline `<svg viewBox="0 0 120 120">` emblems.
+- **Verification Summary (secrets & PII redacted):**
+  - `pnpm exec tsc --noEmit`: exit `0`
+  - `pnpm vitest run tests/unit`: **86/86 files, 523/523 tests passed** (including `tests/unit/brand-icons-and-launch.test.ts` with 11 tests)
+  - `pnpm vitest run tests/integration --fileParallelism=false`: **8/8 files, 15/15 tests passed** on PostgreSQL 16
+  - Live Playwright Chromium (`390x844` and `1280x800` across Light, Dark, and Sunlight themes): verified inline-SVG cold-launch splash (`FROSE STREET`, disappeared in `1390ms`, no replay on reload), `0` console errors, `0` page errors, `0` CSP violations, `0` unexpected network errors, `0px` horizontal overflow, `0` broken images, and `0` header touch targets `<44x44px`. Proof screenshots updated in `_brand_launch_screenshots/01-cold-launch-splash.png` and `_brand_launch_screenshots/02-portal-headers-and-icons.png`.

@@ -1230,7 +1230,8 @@ html.saas-modal-open {
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
-.frose-brand-emblem-tile img {
+.frose-brand-emblem-tile img,
+.frose-brand-emblem-tile svg {
   width: 28px;
   height: 28px;
   display: block;
@@ -1243,7 +1244,8 @@ html.saas-modal-open {
   border-radius: 14px;
 }
 
-.frose-brand-emblem-tile--lg img {
+.frose-brand-emblem-tile--lg img,
+.frose-brand-emblem-tile--lg svg {
   width: 44px;
   height: 44px;
 }
@@ -1278,22 +1280,70 @@ html.saas-modal-open {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 10px;
   padding: 20px;
 }
 
-.frose-launch-lockup {
-  width: 204px;
-  height: auto;
-  display: block;
+.frose-launch-emblem {
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   transform-origin: center center;
-  animation: froseLockupReveal 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: froseEmblemSettle 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
+.frose-launch-emblem svg {
+  width: 96px;
+  height: 96px;
+  display: block;
+}
+
+.frose-launch-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  animation: froseWordmarkGlide 320ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+  will-change: transform, opacity;
+}
+
+.frose-launch-title {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  font-weight: 900;
+  font-size: 30px;
+  line-height: 1.05;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  color: #0F172A;
+}
+
+.frose-launch-subtitle {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.1;
+  letter-spacing: 0.36em;
+  text-indent: 0.36em;
+  color: #059669;
+}
+
+[data-theme="dark"] .frose-launch-title,
+.frose-launch-splash.is-dark .frose-launch-title {
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .frose-launch-subtitle,
+.frose-launch-splash.is-dark .frose-launch-subtitle {
+  color: #34D399;
+}
+
 .frose-launch-shimmer-track {
-  width: 128px;
+  width: 132px;
   height: 2.5px;
+  margin-top: 4px;
   border-radius: 999px;
   background: rgba(16, 185, 129, 0.18);
   overflow: hidden;
@@ -1305,22 +1355,29 @@ html.saas-modal-open {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, transparent 0%, #10B981 50%, #34D399 100%);
-  animation: froseShimmerSlide 760ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: froseShimmerSlide 780ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
   will-change: transform;
 }
 
-@keyframes froseLockupReveal {
+@keyframes froseEmblemSettle {
   0% {
     opacity: 0;
-    transform: scale(0.92) translateY(8px);
-  }
-  55% {
-    opacity: 1;
-    transform: scale(1.01) translateY(0);
+    transform: scale(0.86);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: scale(1);
+  }
+}
+
+@keyframes froseWordmarkGlide {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -1340,7 +1397,8 @@ html.saas-modal-open {
   .frose-launch-splash.is-exiting {
     transform: none;
   }
-  .frose-launch-lockup {
+  .frose-launch-emblem,
+  .frose-launch-wordmark {
     animation: none;
   }
   .frose-launch-shimmer-bar {

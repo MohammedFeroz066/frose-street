@@ -41,12 +41,15 @@
     return (n < 0 ? '-₹' : '₹') + Math.abs(n).toLocaleString('en-IN');
   }
 
-  function tr(key, fallback) {
+  function tr(key, fallback, vars) {
     if (global.FroseI18n && typeof global.FroseI18n.t === 'function') {
-      var val = global.FroseI18n.t(key);
+      var val = global.FroseI18n.t(key, vars);
       if (val && val !== key) return val;
     }
-    return fallback || key;
+    if (!vars || !fallback) return fallback || key;
+    return String(fallback).replace(/\{(\w+)\}/g, function (_, k) {
+      return Object.prototype.hasOwnProperty.call(vars, k) && vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : '{' + k + '}';
+    });
   }
 
   function toast(msg, variant) {

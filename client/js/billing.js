@@ -1415,14 +1415,6 @@
     return copyOrderReceiptText(lastCompletedOrder);
   };
 
-  function tr(key, fallback) {
-    if (window.FroseI18n && typeof window.FroseI18n.t === 'function') {
-      const val = window.FroseI18n.t(key);
-      if (val && val !== key) return val;
-    }
-    return fallback;
-  }
-
   function sanitizePhoneInputEl(inputEl) {
     if (!inputEl) return;
     let digits = String(inputEl.value || '').replace(/\D/g, '');

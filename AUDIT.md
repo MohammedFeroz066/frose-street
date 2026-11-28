@@ -499,3 +499,21 @@ All Step 1E PostgreSQL 16 Row-Level Security (RLS), least-privilege `app_user` i
   - `pnpm vitest run tests/unit`: **86/86 files, 523/523 tests passed** (including `tests/unit/brand-icons-and-launch.test.ts` with 11 tests)
   - `pnpm vitest run tests/integration --fileParallelism=false`: **8/8 files, 15/15 tests passed** on PostgreSQL 16
   - Live Playwright Chromium (`390x844` and `1280x800` across Light, Dark, and Sunlight themes): verified inline-SVG cold-launch splash (`FROSE STREET`, disappeared in `1390ms`, no replay on reload), `0` console errors, `0` page errors, `0` CSP violations, `0` unexpected network errors, `0px` horizontal overflow, `0` broken images, and `0` header touch targets `<44x44px`. Proof screenshots updated in `_brand_launch_screenshots/01-cold-launch-splash.png` and `_brand_launch_screenshots/02-portal-headers-and-icons.png`.
+
+---
+
+## PWA Icons, Emerald-Obsidian Home Refactor, Collision-Free Headers & UI Gates (`feat/pwa-brand-header-and-ui-gates`)
+- **Branch:** `feat/pwa-brand-header-and-ui-gates` (cut from `master`)
+- **Implemented & Verified:**
+  1. **`FIX-01` (Versioned PWA Icons & `BUILD_ID` Asset Hashing):** Generated `-v2` versioned icon assets (`favicon-v2.svg`, `favicon-32-v2.png`, `icon-192-v2.png`, `icon-512-v2.png`, `icon-maskable-192-v2.png`, `icon-maskable-512-v2.png`, `apple-touch-icon-v2.png`) via `scripts/generate-brand-icons.mjs`, updated `client/manifest.json`, `client/sw.js`, and all 8 portal HTML heads, updated `server/src/config/build-info.ts` (`collectCoreClientAssets()`) to hash `.png` and `.svg` files, and kept `client/js/launch-splash.js` active in both standalone PWA and browser tabs.
+  2. **`FIX-02` (Emerald Green + Deep Obsidian Refactor):** Removed all legacy maroon/burgundy/orange brand accents (`#5B0612`, `#700A18`, `#2A0A10`, `#FFF5F6`, `#F59E0B`/`#EA580C` brand accents) from `client/index.html`, `client/css/style.css`, and `client/js/receipt-view.js`, replacing hardcoded surfaces with `tokens.css` variables for Light, Dark, and Sunlight parity and updating the Home welcome stall SVG and `<meta name="theme-color" content="#0F172A">`.
+  3. **`FIX-03` (Collision-Free 2-Tier Responsive Headers):** Updated `client/css/portals-saas.css` and `client/menu-setup.html` so stat-heavy headers (`kitchen.html`, `packaging.html`) wrap `.kds-header-stats` / `.packaging-header-stats` onto a dedicated second row below `768px`, `Stations` compacts to a `44x44px` icon button below `480px`, and `register.html` / `menu-setup.html` / `billing.html` truncate cleanly at `360x800` with `>=44x44px` touch targets.
+  4. **`FIX-04` (Root vs. Child Back-Button Architecture):** Removed `[data-nav-back]` from root screens (`index.html`, `login.html`), kept `[data-nav-back]` on all 5 child screens (`billing.html`, `kitchen.html`, `packaging.html`, `menu-setup.html`, `register.html`), and guarded root paths in `client/js/nav-controller.js`.
+  5. **`FIX-05` (Permanent `AGENTS.md` + Playwright Anti-Overlap & UX Gate):** Added `scripts/verify-ui-gates.mjs` (`pnpm verify:ui-gates`) and codified the 6 mandatory UI/UX pre-approval gates in `AGENTS.md`.
+- **Verification Summary (secrets & PII redacted):**
+  - `pnpm exec tsc --noEmit`: exit `0`
+  - `pnpm vitest run tests/unit`: **86/86 files, 524/524 tests passed**
+  - `pnpm vitest run tests/integration --fileParallelism=false`: **8/8 files, 15/15 tests passed** on PostgreSQL 16
+  - `pnpm verify:ui-gates`: **72/72** portal/viewport/theme combinations (`360x800`, `390x844`, `1280x800` × Light, Dark, Sunlight across all 8 portals) passed with **0** collisions, **0** hit-test failures, **0** touch targets `<44x44px`, **0** legacy maroon hexes/styles, **0** console/page/CSP errors, and **0px** horizontal overflow. Proof screenshots inspected in `_ui_gate_screenshots/`.
+- **Next Permitted Step:** **Gate Stop.** Committed locally on `feat/pwa-brand-header-and-ui-gates`; awaiting explicit Project Head approval before merging or pushing to `master`.
+

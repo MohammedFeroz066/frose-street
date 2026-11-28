@@ -153,7 +153,7 @@ async function setupContext(browser, vp) {
     if (res.status() === 401) errors.push(`HTTP 401: ${res.url()}`);
   });
 
-  await page.route('**/api/**', async (route) => {
+  await context.route('**/api/**', async (route) => {
     const url = route.request().url();
     if (url.includes('/api/auth/me')) {
       return route.fulfill({
@@ -341,6 +341,189 @@ async function runCrossPortalFlow(browser, baseUrl, vp, failures) {
   }
 }
 
+async function runAuthNavLifecycleGate(browser, baseUrl, failures) {
+  const vp = { name: '390x844', width: 390, height: 844 };
+  const context = await browser.newContext({
+    viewport: { width: vp.width, height: vp.height },
+    deviceScaleFactor: 1,
+    serviceWorkers: 'block',
+  });
+  const page = await context.newPage();
+  const tag = `Gate 9 AuthNav [${vp.name}]`;
+  const errors = [];
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`Console: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`PageError: ${String(err)}`));
+  page.on('dialog', (dialog) => dialog.accept().catch(() => {}));
+
+  await context.route('**/api/**', async (route) => {
+    const url = route.request().url();
+    if (url.includes('/api/v1/auth/logout')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'success' }),
+      });
+    }
+    if (url.includes('/api/v1/auth/login')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'success',
+          vendor: {
+            id: 1,
+            businessName: 'Test Stall',
+            ownerName: 'Test Vendor',
+            phone: '9876543210',
+            role: 'vendor',
+            isSuperadmin: false,
+          },
+        }),
+      });
+    }
+    if (url.includes('/api/auth/me')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'ok',
+          data: { vendor: { id: 1, stallName: 'Test Stall', role: 'vendor', isSuperadmin: false } },
+        }),
+      });
+    }
+    if (url.includes('/api/v1/menu')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: MOCK_MENU_ITEMS }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'ok', items: [], orders: [], categories: [], data: { items: [], orders: [] } }),
+    });
+  });
+
+  const isHomeUrl = (u) => {
+    const p = new URL(u).pathname;
+    return p === '/' || p === '/index.html';
+  };
+  const isLoginUrl = (u) => new URL(u).pathname.includes('/login');
+
+  try {
+    // Seed initial authenticated session on /index.html (without addInitScript so logout stays cleared)
+    await page.goto(`${baseUrl}/login.html`, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => {
+      localStorage.setItem('frose_theme', 'light');
+      localStorage.setItem('frose_ui_lang', 'en');
+      localStorage.setItem('frose_session_active', '1');
+      localStorage.setItem(
+        'frose_current_vendor',
+        JSON.stringify({ id: 1, businessName: 'Test Stall', ownerName: 'Test Vendor', phone: '9876543210', role: 'vendor', isSuperadmin: false })
+      );
+      sessionStorage.setItem('frose_cold_launch_v1', '1');
+    });
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(200);
+
+    // 1. Click real Logout button -> assert /login.html and auth/nav storage cleared
+    await page.locator('#btn-user-profile').click();
+    await page.waitForSelector('#settings-modal.active', { timeout: 5000 });
+    await page.locator('#settings-modal button[data-click="logoutFallback"]').click();
+    await page.waitForURL((u) => u.pathname.includes('/login'), { timeout: 8000 });
+
+    const afterLogout = await page.evaluate(() => ({
+      session: localStorage.getItem('frose_session_active'),
+      navStack: sessionStorage.getItem('frose_nav_stack_v1'),
+    }));
+    if (afterLogout.session !== null || afterLogout.navStack !== null) {
+      failures.push(`[Gate 9 Logout] ${tag}: Expected cleared auth/nav storage, got ${JSON.stringify(afterLogout)}`);
+    }
+
+    // 2. Fill and submit real vendor credentials -> MUST land strictly on /index.html (never /billing.html)
+    await page.fill('#login-phone', '9876543210');
+    await page.fill('#login-password', 'TestPass@123');
+    await page.click('#btn-submit-pwd');
+    await page.waitForURL((u) => !u.pathname.includes('/login'), { timeout: 8000 });
+    if (!isHomeUrl(page.url())) {
+      failures.push(`[Gate 9 PostLogin] ${tag}: Expected /index.html after vendor login, got ${page.url()}`);
+    }
+
+    // 3. Immediately run page.goBack() after fresh login -> MUST NEVER show /login.html
+    await page.goBack().catch(() => {});
+    await page.waitForTimeout(300);
+    if (isLoginUrl(page.url())) {
+      failures.push(`[Gate 9 BackAfterLogin] ${tag}: page.goBack() popped back to login screen (${page.url()})`);
+    }
+
+    // Ensure we are on /index.html for child portal checks
+    if (!isHomeUrl(page.url())) {
+      await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
+    }
+
+    // 4. Click into Billing -> click #btn-billing-back -> assert /index.html & authenticated
+    await page.locator('#btn-billing').click();
+    await page.waitForURL((u) => u.pathname.includes('/billing'), { timeout: 8000 });
+    await page.locator('#btn-billing-back').click();
+    await page.waitForURL((u) => isHomeUrl(u.href), { timeout: 8000 });
+    const authedAfterBackBtn = await page.evaluate(() => localStorage.getItem('frose_session_active'));
+    if (authedAfterBackBtn !== '1') {
+      failures.push(`[Gate 9 BillingBackBtn] ${tag}: Lost auth session after #btn-billing-back`);
+    }
+
+    // 5. Click into Billing again -> execute page.goBack() -> assert /index.html, NOT /login.html
+    await page.locator('#btn-billing').click();
+    await page.waitForURL((u) => u.pathname.includes('/billing'), { timeout: 8000 });
+    await page.goBack();
+    await page.waitForURL((u) => !u.pathname.includes('/billing'), { timeout: 8000 });
+    if (!isHomeUrl(page.url()) || isLoginUrl(page.url())) {
+      failures.push(`[Gate 9 BillingGoBack] ${tag}: Expected /index.html on goBack(), got ${page.url()}`);
+    }
+
+    // 6. Open /billing.html directly in a fresh authenticated tab (empty history) -> click #btn-billing-back -> /index.html
+    const freshTab = await context.newPage();
+    await freshTab.goto(`${baseUrl}/billing.html`, { waitUntil: 'domcontentloaded' });
+    await freshTab.waitForSelector('#btn-billing-back', { timeout: 5000 });
+    await freshTab.locator('#btn-billing-back').click();
+    await freshTab.waitForURL((u) => isHomeUrl(u.href), { timeout: 8000 });
+    await freshTab.close();
+
+    // 7. Repeat UI Back + page.goBack() check on kitchen.html, packaging.html, and menu-setup.html
+    const childLinks = [
+      { selector: '#btn-kitchen', pathPart: '/kitchen' },
+      { selector: '#btn-packaging', pathPart: '/packaging' },
+      { selector: 'a[href="/menu-setup"]', pathPart: '/menu-setup' },
+    ];
+    for (const child of childLinks) {
+      if (!isHomeUrl(page.url())) {
+        await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
+      }
+      await page.locator(child.selector).first().click();
+      await page.waitForURL((u) => u.pathname.includes(child.pathPart), { timeout: 8000 });
+      await page.locator('[data-nav-back]').first().click();
+      await page.waitForURL((u) => isHomeUrl(u.href), { timeout: 8000 });
+
+      await page.locator(child.selector).first().click();
+      await page.waitForURL((u) => u.pathname.includes(child.pathPart), { timeout: 8000 });
+      await page.goBack();
+      await page.waitForURL((u) => !u.pathname.includes(child.pathPart), { timeout: 8000 });
+      if (!isHomeUrl(page.url()) || isLoginUrl(page.url())) {
+        failures.push(`[Gate 9 ChildGoBack] ${tag} ${child.pathPart}: Expected /index.html on goBack(), got ${page.url()}`);
+      }
+    }
+
+    if (errors.length > 0) {
+      failures.push(`[Gate 9 RuntimeErrors] ${tag}: ${errors.join(' | ')}`);
+    }
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   fs.mkdirSync(PROOF_DIR, { recursive: true });
   const server = await startLocalServerIfNeeded();
@@ -354,6 +537,7 @@ async function main() {
       await runBillingFlows(browser, server.baseUrl, vp, failures);
       await runCrossPortalFlow(browser, server.baseUrl, vp, failures);
     }
+    await runAuthNavLifecycleGate(browser, server.baseUrl, failures);
   } finally {
     await browser.close();
     await server.stop();
@@ -363,7 +547,7 @@ async function main() {
     console.error(`E2E FLOWS FAILED (${failures.length} issues):\n` + failures.join('\n'));
     process.exit(1);
   }
-  console.log('ALL GATE 8 E2E BUSINESS FLOWS PASSED WITH 0 FAILURES.');
+  console.log('ALL GATE 8 & GATE 9 E2E BUSINESS FLOWS PASSED WITH 0 FAILURES.');
 }
 
 main().catch((err) => {

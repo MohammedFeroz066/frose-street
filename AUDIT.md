@@ -535,3 +535,20 @@ All Step 1E PostgreSQL 16 Row-Level Security (RLS), least-privilege `app_user` i
   - `pnpm vitest run tests/integration --fileParallelism=false`: pending final post-commit run
   - `pnpm verify:all-gates`: pending final post-commit run; proof screenshot `_e2e_proof_screenshots/billing-cart-fixed.png` visually verified (`All · 2 items`, `8 items · ₹400`).
 - **Next Permitted Step:** **Gate Stop.** Committed locally on `fix/i18n-interpolation-and-e2e-regression-gates`; awaiting explicit Project Head approval before merging or pushing to `master`.
+
+
+---
+
+## Auth Redirect, Child Back Navigation & Gate 9 (`fix/auth-redirect-and-back-navigation`)
+- **Branch:** `fix/auth-redirect-and-back-navigation` (cut from `master`)
+- **Root Causes:**
+  1. **Wrong Post-Login Redirect (`/billing?setup=1` instead of `/index.html`):** `client/js/idb-store.js` (`clearSessionStorageKeys`, line 524) wiped `frose_first_login_done` on logout, and `client/js/login-page.js` (lines 124–135) branched on `!localStorage.getItem('frose_first_login_done')` to redirect via `window.location.href = '/billing?setup=1'` instead of `window.location.replace('/index.html')`.
+  2. **Broken `#btn-billing-back` / Child Back Navigation:** `client/js/nav-controller.js` (`getEmptyFallbackUrl`, lines 190–205) defaulted authenticated child portals to `/billing.html` instead of `/index.html`, `readStack()` did not filter `/login.html` or `/register.html`, `recordCurrentEntry()` did not clear `frose_nav_stack_v1` when returning to `/index.html` via native `history.back()`, and `client/js/ios-fast-nav.js` (`window.fastNavigate`, lines 38–47) wrapped cross-page `window.location.href` inside `document.startViewTransition(...)`.
+  3. **Phone Back Gesture (`history.back()`) Returning to `/login.html`:** `client/js/login-page.js` (lines 119, 128, 133) used `window.location.href` instead of `window.location.replace(...)` and lacked an active-session check on load and `pageshow` (`bfcache` `event.persisted`) restore; logout fallbacks (`client/js/index-page.js:33`, `client/js/dom-events.js:25`, `client/js/kitchen.js:896`, `client/js/packaging.js:912`) used `location.href` and did not clear `sessionStorage` nav/return keys.
+- **Implemented:**
+  1. **`AUTH-NAV-01`:** Updated `client/js/login-page.js` to redirect vendor logins strictly to `/index.html` via `window.location.replace('/index.html')` (Super Admin to `/admin.html`), added load + `pageshow` bfcache session redirect guard, and updated `client/js/idb-store.js` plus all portal logout fallbacks (`index-page.js`, `dom-events.js`, `kitchen.js`, `packaging.js`) to wipe `sessionStorage` nav/return keys and redirect with `window.location.replace('/login.html')`.
+  2. **`AUTH-NAV-02`:** Hardened `client/js/nav-controller.js` to filter `/login.html` and `/register.html` from `frose_nav_stack_v1`, clear the nav stack when landing on root portals (`/index.html`, `/login.html`, `/admin.html`), prevent self-looping, route `register.html` back to `/login.html`, and fall back deterministically to `/index.html` on all authenticated child portals; simplified `client/js/ios-fast-nav.js` `fastNavigate` to assign `window.location.href = url` directly.
+  3. **`GATE-03`:** Added **Gate 9 — Auth Lifecycle, Landing Route & Back-Gesture Integrity** to `scripts/verify-e2e-flows.mjs` and codified it in `AGENTS.md`; added `tests/unit/auth-redirect-and-nav-lifecycle.test.ts` and updated `tests/unit/nav-stack-and-payments-routing.test.ts`.
+- **Verification Summary (after final commit; secrets & PII redacted):**
+  - `pnpm exec tsc --noEmit`, `pnpm vitest run tests/unit`, `pnpm vitest run tests/integration --fileParallelism=false`, `pnpm verify:all-gates` (Gates 1–9).
+- **Next Permitted Step:** **Gate Stop.** Committed locally on `fix/auth-redirect-and-back-navigation`; awaiting explicit Project Head approval before merging or pushing to `master`.

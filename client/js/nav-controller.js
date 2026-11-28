@@ -12,6 +12,11 @@
   var STACK_KEY = 'frose_nav_stack_v1';
   var MAX_STACK_DEPTH = 30;
   var activeTabOverride = null;
+  var ROOT_PATHS = {
+    '/index.html': true,
+    '/login.html': true,
+    '/admin.html': true,
+  };
   var TAB_ALIASES = {
     bill: 'bill',
     orders: 'orders',
@@ -201,6 +206,10 @@
 
   function recordCurrentEntry() {
     var current = getCurrentEntry();
+    if (ROOT_PATHS[current.path]) {
+      return;
+    }
+
     var stack = readStack();
     var top = stack[stack.length - 1];
     if (!entriesEqual(top, current)) {
@@ -238,6 +247,10 @@
     }
 
     var current = getCurrentEntry();
+    if (ROOT_PATHS[current.path]) {
+      return;
+    }
+
     var stack = readStack();
 
     // Pop current screen/tab if it sits on top

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>FROSE Street — Formal Enterprise Street Micro-POS</title>
   <meta name="description" content="Ultra-fast, formal enterprise POS for street food stalls and restaurant counters.">
-  <meta name="theme-color" content="#5B0612">
+  <meta name="theme-color" content="#0F172A">
   <script src="/js/theme.js?v=1.0.0"></script>
   <script src="/js/safe-dom.js?v=1.0.0"></script>
   <script src="/js/pwa-updater.js?v=1.0.0"></script>
@@ -16,9 +16,9 @@
   <script src="/js/nav-controller.js?v=1.0.0"></script>
   <script src="/js/launch-splash.js?v=1.0.0"></script>
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
-  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/svg+xml" href="/icons/favicon-v2.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32-v2.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-v2.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
@@ -26,15 +26,15 @@
   <link rel="stylesheet" href="/css/tokens.css?v=1.0.0">
   <link rel="stylesheet" href="/css/ui-kit.css?v=1.0.0">
   <style>
-    /* FROSE Street Hub Theme Tokens */
+    /* FROSE Street Hub Theme Tokens (Emerald + Obsidian) */
     :root {
-      --saas-burgundy-primary: #700A18;
-      --saas-burgundy-dark: #5B0612;
-      --saas-burgundy-subtle: #FFF5F6;
+      --saas-brand-primary: var(--accent-primary, #059669);
+      --saas-brand-dark: #0F172A;
+      --saas-brand-subtle: var(--accent-primary-soft, rgba(5, 150, 105, 0.12));
       --saas-canvas-bg: var(--bg-canvas, #F6F7F9);
       --saas-card-bg: var(--bg-surface, #FFFFFF);
       --saas-card-border: var(--border-subtle, #E2E8F0);
-      --saas-gold: #FBBF24;
+      --saas-emerald: #10B981;
       --saas-text-dark: var(--text-primary, #0F172A);
       --saas-text-muted: var(--text-muted, #64748B);
     }
@@ -52,16 +52,18 @@
 
     /* 1. Header */
     .stall-header {
-      background: linear-gradient(135deg, #5B0612 0%, #700A18 100%);
-      color: #FFFFFF;
+      background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+      color: #F8FAFC;
       padding: 12px 18px 14px 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
       position: sticky;
       top: 0;
       z-index: 50;
-      box-shadow: 0 4px 16px rgba(91, 6, 18, 0.25);
+      border-bottom: 1px solid rgba(16, 185, 129, 0.25);
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.22);
     }
     .header-brand {
       display: flex;
@@ -94,7 +96,7 @@
       gap: 4px;
     }
     .brand-title-line span.gold-text {
-      color: #F59E0B;
+      color: #34D399;
     }
     .brand-title-line span.tm-badge {
       font-size: 9px;
@@ -119,8 +121,8 @@
       width: 34px;
       height: 34px;
       border-radius: 50%;
-      background: #FBBF24;
-      color: #5B0612;
+      background: #10B981;
+      color: #0F172A;
       font-size: 13px;
       font-weight: 900;
       display: flex;
@@ -140,8 +142,8 @@
 
     /* 2. Top Nav Tabs Bar */
     .nav-tabs-bar {
-      background: #FFFFFF;
-      border-bottom: 1px solid var(--saas-card-border);
+      background: var(--bg-surface, #FFFFFF);
+      border-bottom: 1px solid var(--border-subtle, #E2E8F0);
       padding: 10px 16px;
       display: flex;
       gap: 8px;
@@ -156,7 +158,7 @@
       border-radius: 20px;
       font-size: 13px;
       font-weight: 700;
-      color: #4B5563;
+      color: var(--text-secondary, #334155);
       cursor: pointer;
       white-space: nowrap;
       transition: all 0.2s ease;
@@ -165,9 +167,9 @@
       align-items: center;
     }
     .nav-tab-pill.active {
-      background: #5B0612;
+      background: var(--accent-primary, #059669);
       color: #FFFFFF;
-      box-shadow: 0 2px 8px rgba(91, 6, 18, 0.25);
+      box-shadow: 0 2px 8px rgba(5, 150, 105, 0.25);
     }
 
     /* 3. Main Dashboard Layout */
@@ -182,10 +184,10 @@
 
     /* Hero Welcome Card (Image 1 Parity) */
     .hero-welcome-card {
-      background: #FFFFFF;
+      background: var(--bg-surface, #FFFFFF);
       border-radius: 20px;
-      border: 1px solid var(--saas-card-border);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.04);
+      border: 1px solid var(--border-subtle, #E2E8F0);
+      box-shadow: var(--shadow-sm, 0 6px 20px rgba(0, 0, 0, 0.04));
       padding: 20px 18px;
       display: flex;
       align-items: center;
@@ -199,14 +201,14 @@
     }
     .hero-welcome-label {
       font-size: 13px;
-      color: #4B5563;
+      color: var(--text-secondary, #334155);
       font-weight: 600;
       margin-bottom: 2px;
     }
     .hero-welcome-title {
       font-size: 20px;
       font-weight: 900;
-      color: #5B0612;
+      color: var(--text-primary, #0F172A);
       line-height: 1.2;
       margin-bottom: 4px;
     }
@@ -216,7 +218,7 @@
       gap: 6px;
       font-size: 12px;
       font-weight: 700;
-      color: #10B981;
+      color: var(--accent-primary, #059669);
       margin-bottom: 14px;
     }
     .status-dot-active {
@@ -227,7 +229,7 @@
       box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
     }
     .btn-hero-reports {
-      background: #5B0612;
+      background: var(--accent-primary, #059669);
       color: #FFFFFF;
       border: none;
       border-radius: 14px;
@@ -238,7 +240,7 @@
       align-items: center;
       gap: 6px;
       cursor: pointer;
-      box-shadow: 0 4px 12px rgba(91, 6, 18, 0.2);
+      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.22);
       transition: transform 0.15s ease;
     }
     .btn-hero-reports:active { transform: scale(0.97); }
@@ -260,15 +262,15 @@
       gap: 14px;
     }
     .action-card {
-      background: #FFFFFF;
+      background: var(--bg-surface, #FFFFFF);
       border-radius: 18px;
-      border: 1px solid var(--saas-card-border);
+      border: 1px solid var(--border-subtle, #E2E8F0);
       padding: 16px 14px;
       display: flex;
       flex-direction: column;
       text-decoration: none;
       color: inherit;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.03);
+      box-shadow: var(--shadow-xs, 0 4px 14px rgba(0, 0, 0, 0.03));
       position: relative;
       transition: transform 0.15s ease, box-shadow 0.15s ease;
       cursor: pointer;
@@ -300,8 +302,8 @@
       width: 24px;
       height: 24px;
       border-radius: 50%;
-      background: #F3F4F6;
-      color: #6B7280;
+      background: var(--bg-subtle, #EEF1F5);
+      color: var(--text-muted, #64748B);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -310,26 +312,27 @@
     .card-action-title {
       font-size: 16px;
       font-weight: 800;
-      color: #111827;
+      color: var(--text-primary, #0F172A);
       line-height: 1.2;
       margin-bottom: 3px;
     }
     .card-action-desc {
       font-size: 11.5px;
-      color: #6B7280;
+      color: var(--text-muted, #64748B);
       font-weight: 600;
     }
 
-    /* 5. Support & Status Banner (Image 1 Parity) */
+    /* 5. Support & Status Banner (Emerald + Obsidian) */
     .support-status-banner {
-      background: #2A0A10;
+      background: #0F172A;
       border-radius: 16px;
       padding: 14px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      color: #FFFFFF;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+      color: #F8FAFC;
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
     }
     .support-info-wrap {
       display: flex;
@@ -349,7 +352,7 @@
       gap: 5px;
     }
     .btn-call-support {
-      border: 1.5px solid #EA580C;
+      border: 1.5px solid #10B981;
       background: transparent;
       color: #FFFFFF;
       border-radius: 20px;
@@ -364,18 +367,20 @@
       transition: all 0.2s ease;
     }
     .btn-call-support:hover {
-      background: #EA580C;
+      background: #059669;
     }
 
-    /* 6. Fixed Bottom Dock (Image 1 Parity) */
+    /* 6. Fixed Bottom Dock (Emerald + Obsidian) */
     .bottom-dock-nav {
       position: fixed;
       bottom: 0;
       left: 0;
       right: 0;
       height: 64px;
-      background: #FFFFFF;
-      border-top: 1px solid var(--saas-card-border);
+      background: var(--bg-glass, rgba(255, 255, 255, 0.92));
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-top: 1px solid var(--border-subtle, #E2E8F0);
       display: flex;
       align-items: center;
       justify-content: space-around;
@@ -390,7 +395,7 @@
       justify-content: center;
       background: none;
       border: none;
-      color: #6B7280;
+      color: var(--text-muted, #64748B);
       font-size: 10.5px;
       font-weight: 700;
       cursor: pointer;
@@ -400,7 +405,7 @@
       position: relative;
     }
     .dock-nav-item.active {
-      color: #5B0612;
+      color: var(--accent-primary, #059669);
     }
     .dock-nav-item.active::before {
       content: '';
@@ -408,7 +413,7 @@
       top: -10px;
       width: 24px;
       height: 3px;
-      background: #5B0612;
+      background: var(--accent-primary, #059669);
       border-radius: 2px;
     }
     .dock-badge-pill {
@@ -427,7 +432,7 @@
       justify-content: center;
     }
     .btn-dock-add-order {
-      background: #5B0612;
+      background: var(--accent-primary, #059669);
       color: #FFFFFF;
       border: none;
       border-radius: 22px;
@@ -439,7 +444,7 @@
       align-items: center;
       gap: 6px;
       cursor: pointer;
-      box-shadow: 0 4px 12px rgba(91, 6, 18, 0.35);
+      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.35);
       text-decoration: none;
       transition: transform 0.15s ease;
     }
@@ -482,13 +487,10 @@
 </head>
 <body>
 
-  <!-- Top Header (Image 1 Parity) -->
+  <!-- Top Header -->
   <header class="stall-header">
-    <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
-      <button type="button" class="frose-nav-back" id="btn-index-back" data-nav-back aria-label="Back" title="Back" style="background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.22); color: #FFFFFF;">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-      </button>
-      <a href="/" class="header-brand">
+    <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 0; overflow: hidden;">
+      <a href="/" class="header-brand" style="min-width: 0; overflow: hidden;">
       <div class="frose-brand-emblem-tile" aria-hidden="true">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="28" height="28" aria-hidden="true">
           <rect x="27" y="73" width="23" height="29" fill="#10B981" />
@@ -548,24 +550,24 @@
         </a>
       </div>
 
-      <!-- 3D Isometric Food Stall Illustration -->
+      <!-- 3D Isometric Food Stall Illustration (Emerald + Obsidian) -->
       <div class="hero-stall-graphic">
         <svg viewBox="0 0 100 100" width="86" height="86" fill="none">
           <!-- Stall Roof Awnings -->
-          <path d="M15 35 L50 20 L85 35 L50 42 Z" fill="#700A18"/>
-          <path d="M15 35 L28 38 L32 30 L15 28 Z" fill="#E11D48"/>
+          <path d="M15 35 L50 20 L85 35 L50 42 Z" fill="#0F172A"/>
+          <path d="M15 35 L28 38 L32 30 L15 28 Z" fill="#10B981"/>
           <path d="M28 38 L42 41 L45 32 L32 30 Z" fill="#FFFFFF"/>
-          <path d="M42 41 L58 41 L55 32 L45 32 Z" fill="#E11D48"/>
+          <path d="M42 41 L58 41 L55 32 L45 32 Z" fill="#10B981"/>
           <path d="M58 41 L72 38 L68 30 L55 32 Z" fill="#FFFFFF"/>
-          <path d="M72 38 L85 35 L85 28 L68 30 Z" fill="#E11D48"/>
-          <!-- Stall Wooden Counter -->
-          <rect x="22" y="42" width="56" height="34" rx="4" fill="#B45309"/>
-          <rect x="28" y="48" width="44" height="22" rx="3" fill="#78350F"/>
+          <path d="M72 38 L85 35 L85 28 L68 30 Z" fill="#10B981"/>
+          <!-- Stall Counter -->
+          <rect x="22" y="42" width="56" height="34" rx="4" fill="#1E293B"/>
+          <rect x="28" y="48" width="44" height="22" rx="3" fill="#0F172A"/>
           <!-- Countertop -->
-          <polygon points="18,42 82,42 78,46 22,46" fill="#FDE68A"/>
+          <polygon points="18,42 82,42 78,46 22,46" fill="#34D399"/>
           <!-- Menu Blackboard -->
-          <rect x="10" y="52" width="10" height="18" rx="2" fill="#1F2937"/>
-          <path d="M12 56 L18 56 M12 60 L16 60 M12 64 L17 64" stroke="#FBBF24" stroke-width="1.2"/>
+          <rect x="10" y="52" width="10" height="18" rx="2" fill="#0F172A"/>
+          <path d="M12 56 L18 56 M12 60 L16 60 M12 64 L17 64" stroke="#34D399" stroke-width="1.2"/>
           <!-- Small Shrub -->
           <circle cx="82" cy="70" r="7" fill="#10B981"/>
           <circle cx="86" cy="67" r="5" fill="#059669"/>
@@ -725,7 +727,7 @@
       </div>
 
       <div style="margin-top: 14px; display: flex; gap: 8px;">
-        <a href="/billing.html?tab=settings" id="btn-open-pairing" style="flex: 1; height: 44px; border-radius: 10px; border: none; background: #5B0612; color: #fff; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; text-decoration: none;">Open Pairing QR</a>
+        <a href="/billing.html?tab=settings" id="btn-open-pairing" style="flex: 1; height: 44px; border-radius: 10px; border: none; background: var(--accent-primary, #059669); color: #fff; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; text-decoration: none;">Open Pairing QR</a>
         <button type="button" data-click="closeModal" data-arg="pairing-modal" style="flex: 1; height: 44px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); font-weight: 700; cursor: pointer;">Done</button>
       </div>
     </div>
@@ -885,10 +887,10 @@
   }
 
   .sett-quick-pill.active {
-    background: #700A18 !important;
-    border-color: #700A18 !important;
+    background: var(--accent-primary, #059669) !important;
+    border-color: var(--accent-primary, #059669) !important;
     color: #FFFFFF !important;
-    box-shadow: 0 2px 6px rgba(112, 10, 24, 0.3) !important;
+    box-shadow: 0 2px 6px rgba(5, 150, 105, 0.3) !important;
   }
 
   .sett-scroll-content {
@@ -994,7 +996,7 @@
   .sett-btn-action {
     height: 42px !important;
     border-radius: 10px !important;
-    background: #700A18 !important;
+    background: var(--accent-primary, #059669) !important;
     color: #FFFFFF !important;
     font-weight: 800 !important;
     font-size: 13px !important;
@@ -1004,7 +1006,7 @@
     align-items: center !important;
     justify-content: center !important;
     gap: 8px !important;
-    box-shadow: 0 2px 8px rgba(112, 10, 24, 0.25) !important;
+    box-shadow: 0 2px 8px rgba(5, 150, 105, 0.25) !important;
   }
 
   .sett-btn-secondary {
@@ -1380,7 +1382,7 @@
           <div style="color: var(--text-secondary); font-size: 11.5px;">Confirm customer UPI payments manually on your Soundbox or Bank App.</div>
         </div>
       </div>
-      <button type="button" data-click="closeModal" data-arg="notifications-modal" style="width: 100%; height: 44px; margin-top: 14px; border-radius: 10px; border: none; background: #5B0612; color: #fff; font-weight: 800; cursor: pointer;">Dismiss</button>
+      <button type="button" data-click="closeModal" data-arg="notifications-modal" style="width: 100%; height: 44px; margin-top: 14px; border-radius: 10px; border: none; background: var(--accent-primary, #059669); color: #fff; font-weight: 800; cursor: pointer;">Dismiss</button>
     </div>
   </div>
 

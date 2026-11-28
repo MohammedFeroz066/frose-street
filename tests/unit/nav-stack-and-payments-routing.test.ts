@@ -27,21 +27,30 @@ describe('NAV-01: Analytics / Reports -> Payments Tab Routing', () => {
 });
 
 describe('NAV-02: Top-Bar Back Arrow Presence & >=44x44px Sizing', () => {
-  const portalPages = [
+  const childPortalPages = [
     'billing.html',
     'kitchen.html',
     'packaging.html',
     'menu-setup.html',
-    'login.html',
     'register.html',
-    'index.html',
   ];
 
-  it.each(portalPages)('%s includes top-bar back button with aria-label="Back" and 1.75px stroke SVG', (page) => {
+  const rootPortalPages = [
+    'index.html',
+    'login.html',
+    'admin.html',
+  ];
+
+  it.each(childPortalPages)('child screen %s includes top-bar back button with aria-label="Back" and 1.75px stroke SVG', (page) => {
     const html = readClient(page);
     expect(html).toContain('data-nav-back');
     expect(html).toContain('aria-label="Back"');
     expect(html).toContain('stroke-width="1.75"');
+  });
+
+  it.each(rootPortalPages)('root screen %s MUST NOT render a top-bar back button', (page) => {
+    const html = readClient(page);
+    expect(html).not.toContain('data-nav-back');
   });
 
   it('ui-kit.css defines .frose-nav-back with >= 44x44px touch target', () => {
@@ -52,7 +61,8 @@ describe('NAV-02: Top-Bar Back Arrow Presence & >=44x44px Sizing', () => {
   });
 
   it('all portal pages load /js/nav-controller.js and sw.js precaches it', () => {
-    for (const page of portalPages) {
+    for (const page of [...childPortalPages, ...rootPortalPages]) {
+      if (page === 'admin.html') continue;
       const html = readClient(page);
       expect(html).toContain('/js/nav-controller.js');
     }

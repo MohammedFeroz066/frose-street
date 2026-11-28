@@ -22,7 +22,12 @@
         localStorage.removeItem('frose_session_active');
         localStorage.removeItem('frose_vendors_directory');
         localStorage.removeItem('frose_current_vendor');
-        window.location.href = '/login.html';
+        try {
+          sessionStorage.removeItem('frose_nav_stack_v1');
+          sessionStorage.removeItem('returnTo');
+          sessionStorage.removeItem('next');
+        } catch (_) {}
+        window.location.replace('/login.html');
       }
       return;
     }

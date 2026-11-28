@@ -1,4 +1,37 @@
 (function () {
+  function redirectIfAuthenticated() {
+    try {
+      const hasSession = Boolean(
+        localStorage.getItem('frose_session_active') || localStorage.getItem('frose_license_token')
+      );
+      if (!hasSession) return false;
+      let isSuper = false;
+      try {
+        const vendorStr = localStorage.getItem('frose_current_vendor');
+        if (vendorStr) {
+          const vendor = JSON.parse(vendorStr);
+          isSuper = Boolean(vendor && (vendor.isSuperadmin || vendor.role === 'superadmin'));
+        }
+      } catch (_) {}
+      window.location.replace(isSuper ? '/admin.html' : '/index.html');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  if (redirectIfAuthenticated()) {
+    return;
+  }
+
+  window.addEventListener('pageshow', (event) => {
+    if (event && event.persisted) {
+      redirectIfAuthenticated();
+    } else {
+      redirectIfAuthenticated();
+    }
+  });
+
   const alertBox = document.getElementById('login-alert');
   const formPwd = document.getElementById('form-pwd-login');
   const phoneInput = document.getElementById('login-phone');
@@ -112,27 +145,27 @@
         } catch (_) {}
       }
     }
+    try {
+      sessionStorage.removeItem('frose_nav_stack_v1');
+      sessionStorage.removeItem('returnTo');
+      sessionStorage.removeItem('next');
+      sessionStorage.removeItem('frose_return_to');
+      sessionStorage.removeItem('frose_next');
+    } catch (_) {}
     var isSuper = data.isSuperadmin || data.role === 'superadmin' || (data.vendor && (data.vendor.role === 'superadmin' || data.vendor.isSuperadmin));
     if (isSuper) {
       showAlert('Super Admin authenticated! Opening platform console...', 'success');
       setTimeout(() => {
-        window.location.href = '/admin';
-      }, 500);
+        window.location.replace('/admin.html');
+      }, 300);
       return;
     }
 
-    var isFirstLogin = !localStorage.getItem('frose_first_login_done');
-    if (isFirstLogin) {
-      showAlert('Welcome Stall Client! Opening menu setup...', 'success');
-      setTimeout(() => {
-        window.location.href = '/billing?setup=1';
-      }, 800);
-    } else {
-      showAlert('Login successful! Opening dashboard...', 'success');
-      setTimeout(() => {
-        window.location.href = '/';
-      }, 800);
-    }
+    localStorage.setItem('frose_first_login_done', '1');
+    showAlert('Login successful! Opening Home Hub...', 'success');
+    setTimeout(() => {
+      window.location.replace('/index.html');
+    }, 300);
   }
 
   if (formPwd) {

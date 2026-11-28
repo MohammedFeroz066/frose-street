@@ -541,6 +541,21 @@
           }
         }
       } catch (_) {}
+      try {
+        if (typeof global.sessionStorage !== 'undefined') {
+          var sessionKeys = [
+            'frose_nav_stack_v1',
+            'returnTo',
+            'next',
+            'frose_return_to',
+            'frose_next',
+            'redirectTo',
+          ];
+          for (var s = 0; s < sessionKeys.length; s++) {
+            global.sessionStorage.removeItem(sessionKeys[s]);
+          }
+        }
+      } catch (_) {}
     }
 
     async function getUnsyncedOutboxCount(vendorId) {

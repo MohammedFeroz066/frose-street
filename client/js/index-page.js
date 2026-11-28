@@ -30,7 +30,12 @@
         await fn('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-FROSE-CSRF': '1' } });
       } catch (e) {}
       localStorage.removeItem('frose_session_active');
-      window.location.href = '/login.html';
+      try {
+        sessionStorage.removeItem('frose_nav_stack_v1');
+        sessionStorage.removeItem('returnTo');
+        sessionStorage.removeItem('next');
+      } catch (_) {}
+      window.location.replace('/login.html');
     }
   };
   window.toggleUserMenu = function () {

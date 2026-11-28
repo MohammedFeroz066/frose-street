@@ -893,7 +893,12 @@
           window.FroseIdbStore.safeLogout({ redirectTo: '/login.html' });
         } else {
           localStorage.removeItem('frose_session_active');
-          window.location.href = '/login.html';
+          try {
+            sessionStorage.removeItem('frose_nav_stack_v1');
+            sessionStorage.removeItem('returnTo');
+            sessionStorage.removeItem('next');
+          } catch (_) {}
+          window.location.replace('/login.html');
         }
       });
     }

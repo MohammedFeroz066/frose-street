@@ -34,16 +34,10 @@
     }
   }, { passive: true });
 
-  // Native Apple View Transition Navigation Helper
+  // Native Instant Navigation Helper (avoid async startViewTransition stalling cross-page back navigation)
   window.fastNavigate = function (url) {
     if (!url) return;
-    if (document.startViewTransition) {
-      document.startViewTransition(function () {
-        window.location.href = url;
-      });
-    } else {
-      window.location.href = url;
-    }
+    window.location.href = url;
   };
 
   // Immediate tactile feedback on touch

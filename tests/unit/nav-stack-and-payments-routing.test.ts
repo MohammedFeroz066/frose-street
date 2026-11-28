@@ -239,14 +239,24 @@ describe('NAV-03: Deterministic Navigation Stack & Single-Tap Behavior', () => {
     expect(ctx.navigatedTo).toEqual(['/index.html']);
   });
 
-  it('falls back deterministically when stack is empty (authenticated -> /billing.html, unauthenticated -> /login.html)', () => {
-    const authCtx = loadNavController({
-      pathname: '/kitchen.html',
+  it('falls back deterministically when stack is empty (authenticated child portals -> /index.html, register -> /login.html, unauthenticated -> /login.html)', () => {
+    for (const childPath of ['/billing.html', '/kitchen.html', '/packaging.html', '/menu-setup.html']) {
+      const authCtx = loadNavController({
+        pathname: childPath,
+        authenticated: true,
+        initialStack: [],
+      });
+      authCtx.FroseNav.back();
+      expect(authCtx.navigatedTo).toEqual(['/index.html']);
+    }
+
+    const regAuthCtx = loadNavController({
+      pathname: '/register.html',
       authenticated: true,
       initialStack: [],
     });
-    authCtx.FroseNav.back();
-    expect(authCtx.navigatedTo).toEqual(['/billing.html']);
+    regAuthCtx.FroseNav.back();
+    expect(regAuthCtx.navigatedTo).toEqual(['/login.html']);
 
     const guestCtx = loadNavController({
       pathname: '/register.html',
@@ -255,6 +265,22 @@ describe('NAV-03: Deterministic Navigation Stack & Single-Tap Behavior', () => {
     });
     guestCtx.FroseNav.back();
     expect(guestCtx.navigatedTo).toEqual(['/login.html']);
+  });
+
+  it('filters out /login.html and /register.html from the nav stack on authenticated child portals', () => {
+    const ctx = loadNavController({
+      pathname: '/billing.html',
+      authenticated: true,
+      initialStack: [
+        { path: '/login.html', tab: null },
+        { path: '/register.html', tab: null },
+        { path: '/billing.html', tab: 'bill' },
+      ],
+    });
+
+    expect(ctx.FroseNav.getStack().some((e) => e.path === '/login.html' || e.path === '/register.html')).toBe(false);
+    ctx.FroseNav.back();
+    expect(ctx.navigatedTo).toEqual(['/index.html']);
   });
 
   it('routes menu-setup.html back to actual previous page (e.g. /index.html) instead of hardcoding /billing', () => {

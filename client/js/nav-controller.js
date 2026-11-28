@@ -17,6 +17,10 @@
     '/login.html': true,
     '/admin.html': true,
   };
+  var AUTH_ROUTES = {
+    '/login.html': true,
+    '/register.html': true,
+  };
   var TAB_ALIASES = {
     bill: 'bill',
     orders: 'orders',
@@ -97,6 +101,7 @@
             tab: item.tab ? normalizeTab(item.tab) : null,
           };
         })
+        .filter(function (item) { return !AUTH_ROUTES[item.path]; })
         .slice(-MAX_STACK_DEPTH);
     } catch (_) {
       return [];
@@ -107,7 +112,11 @@
     try {
       if (!global.sessionStorage) return;
       var bounded = Array.isArray(stack) ? stack.slice(-MAX_STACK_DEPTH) : [];
-      global.sessionStorage.setItem(STACK_KEY, JSON.stringify(bounded));
+      if (bounded.length === 0) {
+        global.sessionStorage.removeItem(STACK_KEY);
+      } else {
+        global.sessionStorage.setItem(STACK_KEY, JSON.stringify(bounded));
+      }
     } catch (_) {}
   }
 
@@ -190,23 +199,21 @@
   function getEmptyFallbackUrl(current) {
     var authed = isAuthenticated();
     if (current.path === '/register.html') {
-      return authed ? '/billing.html' : '/login.html';
+      return '/login.html';
     }
     if (current.path === '/login.html') {
-      return authed ? '/billing.html' : '/index.html';
+      return '/index.html';
     }
     if (!authed) {
       return '/login.html';
     }
-    if (current.path === '/billing.html') {
-      return '/index.html';
-    }
-    return '/billing.html';
+    return '/index.html';
   }
 
   function recordCurrentEntry() {
     var current = getCurrentEntry();
-    if (ROOT_PATHS[current.path]) {
+    if (ROOT_PATHS[current.path] || AUTH_ROUTES[current.path]) {
+      writeStack([]);
       return;
     }
 
@@ -251,6 +258,12 @@
       return;
     }
 
+    if (current.path === '/register.html') {
+      writeStack([]);
+      navigate('/login.html');
+      return;
+    }
+
     var stack = readStack();
 
     // Pop current screen/tab if it sits on top
@@ -258,17 +271,25 @@
       stack.pop();
     }
 
-    if (stack.length > 0) {
+    while (stack.length > 0) {
       var prev = stack[stack.length - 1];
-      writeStack(stack);
-
-      if (prev.path === current.path && current.path === '/billing.html' && prev.tab && typeof global.switchWorkspaceTab === 'function') {
-        activeTabOverride = prev.tab;
-        global.switchWorkspaceTab(prev.tab, { fromPopstate: true, fromNavStack: true });
-        syncHistoryState(prev, stack.length, false);
-        return;
+      if (AUTH_ROUTES[prev.path]) {
+        stack.pop();
+        continue;
       }
-
+      if (prev.path === current.path) {
+        if (current.path === '/billing.html' && prev.tab && prev.tab !== current.tab && typeof global.switchWorkspaceTab === 'function') {
+          writeStack(stack);
+          activeTabOverride = prev.tab;
+          global.switchWorkspaceTab(prev.tab, { fromPopstate: true, fromNavStack: true });
+          syncHistoryState(prev, stack.length, false);
+          return;
+        }
+        // Prevent self-looping to the same path
+        stack.pop();
+        continue;
+      }
+      writeStack(stack);
       navigate(buildEntryUrl(prev));
       return;
     }

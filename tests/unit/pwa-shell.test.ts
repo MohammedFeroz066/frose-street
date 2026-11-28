@@ -45,8 +45,8 @@ describe('Phase 11 Acceptance: PWA Shell, Formal Two-Color Light Design System &
       expect(sizes).toContain('192x192');
       expect(sizes).toContain('512x512');
 
-      expect(fs.existsSync(path.join(clientDir, 'icons/icon-192.png'))).toBe(true);
-      expect(fs.existsSync(path.join(clientDir, 'icons/icon-512.png'))).toBe(true);
+      expect(fs.existsSync(path.join(clientDir, 'icons/icon-192-v2.png'))).toBe(true);
+      expect(fs.existsSync(path.join(clientDir, 'icons/icon-512-v2.png'))).toBe(true);
     });
   });
 

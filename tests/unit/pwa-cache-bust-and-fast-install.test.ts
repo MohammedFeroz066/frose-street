@@ -97,8 +97,8 @@ describe('PWA Cache-Busting & Fast Installability', () => {
     expect(coreAssets).toContain('/login.html');
     expect(coreAssets).toContain('/billing.html');
     expect(coreAssets).toContain('/manifest.json');
-    expect(coreAssets).toContain('/icons/icon-192.png');
-    expect(coreAssets).toContain('/icons/icon-512.png');
+    expect(coreAssets).toContain('/icons/icon-192-v2.png');
+    expect(coreAssets).toContain('/icons/icon-512-v2.png');
     expect(coreAssets).toContain('/css/tokens.css');
     expect(coreAssets).toContain('/css/ui-kit.css');
     expect(coreAssets).toContain('/js/pwa-updater.js');

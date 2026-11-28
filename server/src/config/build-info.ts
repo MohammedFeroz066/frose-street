@@ -58,7 +58,9 @@ function collectCoreClientAssets(rootDir: string): string[] {
           rel.endsWith('.html') ||
           rel.endsWith('.js') ||
           rel.endsWith('.mjs') ||
-          rel.endsWith('.css')
+          rel.endsWith('.css') ||
+          rel.endsWith('.png') ||
+          rel.endsWith('.svg')
         ) {
           collected.push(fullPath);
         }

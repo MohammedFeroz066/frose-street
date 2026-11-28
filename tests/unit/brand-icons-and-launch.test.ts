@@ -18,13 +18,13 @@ function readPngDimensions(filePath: string): { width: number; height: number } 
 describe('BRAND-01: Precision Vector Assets & Adaptive PWA Icons', () => {
   const requiredFiles = [
     'frose-mark.svg',
-    'favicon.svg',
-    'favicon-32.png',
-    'icon-192.png',
-    'icon-512.png',
-    'icon-maskable-192.png',
-    'icon-maskable-512.png',
-    'apple-touch-icon.png',
+    'favicon-v2.svg',
+    'favicon-32-v2.png',
+    'icon-192-v2.png',
+    'icon-512-v2.png',
+    'icon-maskable-192-v2.png',
+    'icon-maskable-512-v2.png',
+    'apple-touch-icon-v2.png',
     'logo-lockup-light.svg',
     'logo-lockup-dark.svg',
   ];
@@ -39,12 +39,12 @@ describe('BRAND-01: Precision Vector Assets & Adaptive PWA Icons', () => {
 
   it('generates PNGs with valid PNG headers and exact required dimensions', () => {
     const expectedDims: Record<string, [number, number]> = {
-      'favicon-32.png': [32, 32],
-      'icon-192.png': [192, 192],
-      'icon-512.png': [512, 512],
-      'icon-maskable-192.png': [192, 192],
-      'icon-maskable-512.png': [512, 512],
-      'apple-touch-icon.png': [180, 180],
+      'favicon-32-v2.png': [32, 32],
+      'icon-192-v2.png': [192, 192],
+      'icon-512-v2.png': [512, 512],
+      'icon-maskable-192-v2.png': [192, 192],
+      'icon-maskable-512-v2.png': [512, 512],
+      'apple-touch-icon-v2.png': [180, 180],
     };
 
     for (const [file, [w, h]] of Object.entries(expectedDims)) {
@@ -61,7 +61,7 @@ describe('BRAND-01: Precision Vector Assets & Adaptive PWA Icons', () => {
     expect(markSvg).toContain('#0F172A');
     expect(markSvg).not.toContain('<text');
 
-    const faviconSvg = fs.readFileSync(path.join(ICONS_DIR, 'favicon.svg'), 'utf8');
+    const faviconSvg = fs.readFileSync(path.join(ICONS_DIR, 'favicon-v2.svg'), 'utf8');
     expect(faviconSvg).toContain('<svg');
     expect(faviconSvg).toContain('#F4F7F6');
 
@@ -103,10 +103,10 @@ describe('BRAND-02: PWA Manifest, HTML Head Links & Service Worker Precache', ()
     expect(icons.some((i) => i.purpose === 'any maskable')).toBe(false);
     expect(icons).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ src: '/icons/icon-192.png', sizes: '192x192', purpose: 'any' }),
-        expect.objectContaining({ src: '/icons/icon-512.png', sizes: '512x512', purpose: 'any' }),
-        expect.objectContaining({ src: '/icons/icon-maskable-192.png', sizes: '192x192', purpose: 'maskable' }),
-        expect.objectContaining({ src: '/icons/icon-maskable-512.png', sizes: '512x512', purpose: 'maskable' }),
+        expect.objectContaining({ src: '/icons/icon-192-v2.png', sizes: '192x192', purpose: 'any' }),
+        expect.objectContaining({ src: '/icons/icon-512-v2.png', sizes: '512x512', purpose: 'any' }),
+        expect.objectContaining({ src: '/icons/icon-maskable-192-v2.png', sizes: '192x192', purpose: 'maskable' }),
+        expect.objectContaining({ src: '/icons/icon-maskable-512-v2.png', sizes: '512x512', purpose: 'maskable' }),
       ])
     );
 
@@ -116,12 +116,12 @@ describe('BRAND-02: PWA Manifest, HTML Head Links & Service Worker Precache', ()
     }
   });
 
-  it('includes favicon.svg, favicon-32.png, and apple-touch-icon.png in all 8 portal HTML heads', () => {
+  it('includes favicon-v2.svg, favicon-32-v2.png, and apple-touch-icon-v2.png in all 8 portal HTML heads', () => {
     for (const file of portalHtmlFiles) {
       const html = fs.readFileSync(path.join(ROOT, 'client', file), 'utf8');
-      expect(html, `${file} missing favicon.svg`).toContain('href="/icons/favicon.svg"');
-      expect(html, `${file} missing favicon-32.png`).toContain('href="/icons/favicon-32.png"');
-      expect(html, `${file} missing apple-touch-icon.png`).toContain('href="/icons/apple-touch-icon.png"');
+      expect(html, `${file} missing favicon-v2.svg`).toContain('href="/icons/favicon-v2.svg"');
+      expect(html, `${file} missing favicon-32-v2.png`).toContain('href="/icons/favicon-32-v2.png"');
+      expect(html, `${file} missing apple-touch-icon-v2.png`).toContain('href="/icons/apple-touch-icon-v2.png"');
       expect(html, `${file} missing manifest.json`).toContain('href="/manifest.json"');
       expect(html, `${file} missing theme-color`).toContain('name="theme-color"');
     }
@@ -131,13 +131,13 @@ describe('BRAND-02: PWA Manifest, HTML Head Links & Service Worker Precache', ()
     const sw = fs.readFileSync(path.join(ROOT, 'client', 'sw.js'), 'utf8');
     const expectedAssets = [
       '/icons/frose-mark.svg',
-      '/icons/favicon.svg',
-      '/icons/favicon-32.png',
-      '/icons/icon-192.png',
-      '/icons/icon-512.png',
-      '/icons/icon-maskable-192.png',
-      '/icons/icon-maskable-512.png',
-      '/icons/apple-touch-icon.png',
+      '/icons/favicon-v2.svg',
+      '/icons/favicon-32-v2.png',
+      '/icons/icon-192-v2.png',
+      '/icons/icon-512-v2.png',
+      '/icons/icon-maskable-192-v2.png',
+      '/icons/icon-maskable-512-v2.png',
+      '/icons/apple-touch-icon-v2.png',
       '/icons/logo-lockup-light.svg',
       '/icons/logo-lockup-dark.svg',
     ];

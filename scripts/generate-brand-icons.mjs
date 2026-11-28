@@ -70,7 +70,7 @@ const logoLockupDarkSvg = buildLockupSvg({
 });
 
 fs.writeFileSync(path.join(ICONS_DIR, 'frose-mark.svg'), markSvg, 'utf8');
-fs.writeFileSync(path.join(ICONS_DIR, 'favicon.svg'), faviconSvg, 'utf8');
+fs.writeFileSync(path.join(ICONS_DIR, 'favicon-v2.svg'), faviconSvg, 'utf8');
 fs.writeFileSync(path.join(ICONS_DIR, 'logo-lockup-light.svg'), logoLockupLightSvg, 'utf8');
 fs.writeFileSync(path.join(ICONS_DIR, 'logo-lockup-dark.svg'), logoLockupDarkSvg, 'utf8');
 
@@ -130,12 +130,12 @@ async function main() {
   const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
   try {
     const targets = [
-      { file: 'favicon-32.png', size: 32, scaleRatio: 0.86, roundedTile: true, omitBackground: true },
-      { file: 'icon-192.png', size: 192, scaleRatio: 0.82, roundedTile: false, omitBackground: false },
-      { file: 'icon-512.png', size: 512, scaleRatio: 0.82, roundedTile: false, omitBackground: false },
-      { file: 'icon-maskable-192.png', size: 192, scaleRatio: 0.60, roundedTile: false, omitBackground: false },
-      { file: 'icon-maskable-512.png', size: 512, scaleRatio: 0.60, roundedTile: false, omitBackground: false },
-      { file: 'apple-touch-icon.png', size: 180, scaleRatio: 0.82, roundedTile: false, omitBackground: false },
+      { file: 'favicon-32-v2.png', size: 32, scaleRatio: 0.86, roundedTile: true, omitBackground: true },
+      { file: 'icon-192-v2.png', size: 192, scaleRatio: 0.82, roundedTile: false, omitBackground: false },
+      { file: 'icon-512-v2.png', size: 512, scaleRatio: 0.82, roundedTile: false, omitBackground: false },
+      { file: 'icon-maskable-192-v2.png', size: 192, scaleRatio: 0.60, roundedTile: false, omitBackground: false },
+      { file: 'icon-maskable-512-v2.png', size: 512, scaleRatio: 0.60, roundedTile: false, omitBackground: false },
+      { file: 'apple-touch-icon-v2.png', size: 180, scaleRatio: 0.82, roundedTile: false, omitBackground: false },
     ];
 
     for (const target of targets) {

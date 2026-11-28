@@ -29,12 +29,12 @@ describe('Phase 11 Acceptance: PWA Shell, Formal Two-Color Light Design System &
       expect(manifest.start_url).toBe('/');
     });
 
-    it('manifest must use the formal light palette (Pure White background & Soft Slate theme)', () => {
+    it('manifest must use the FROSE Street brand launch palette (#F4F7F6 background & #0F172A theme)', () => {
       const manifestPath = path.join(clientDir, 'manifest.json');
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
-      expect(manifest.background_color.toUpperCase()).toBe('#FFFFFF');
-      expect(manifest.theme_color.toUpperCase()).toBe('#F8FAFC');
+      expect(manifest.background_color.toUpperCase()).toBe('#F4F7F6');
+      expect(manifest.theme_color.toUpperCase()).toBe('#0F172A');
     });
 
     it('manifest must declare 192x192 and 512x512 icons present in client/icons', () => {
@@ -158,7 +158,7 @@ describe('Phase 11 Acceptance: PWA Shell, Formal Two-Color Light Design System &
       expect(res.statusCode).toBe(200);
       const json = JSON.parse(res.body);
       expect(json.name).toBe('FROSE Street');
-      expect(json.background_color.toUpperCase()).toBe('#FFFFFF');
+      expect(json.background_color.toUpperCase()).toBe('#F4F7F6');
     });
 
     it('GET /css/style.css should serve the formal design stylesheet', async () => {

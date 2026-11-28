@@ -66,6 +66,14 @@ const SECONDARY_PRECACHE_ASSETS = [
   '/js/billing.js',
   '/js/kitchen.js',
   '/js/packaging.js',
+  '/icons/frose-mark.svg',
+  '/icons/favicon.svg',
+  '/icons/favicon-32.png',
+  '/icons/icon-maskable-192.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon.png',
+  '/icons/logo-lockup-light.svg',
+  '/icons/logo-lockup-dark.svg',
   '/images/dishes/chicken-biryani-full.webp'
 ];
 

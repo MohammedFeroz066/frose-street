@@ -78,3 +78,71 @@ describe('BRAND-01: Precision Vector Assets & Adaptive PWA Icons', () => {
     expect(darkLockup).toContain('#34D399');
   });
 });
+
+describe('BRAND-02: PWA Manifest, HTML Head Links & Service Worker Precache', () => {
+  const portalHtmlFiles = [
+    'index.html',
+    'login.html',
+    'register.html',
+    'billing.html',
+    'menu-setup.html',
+    'kitchen.html',
+    'packaging.html',
+    'admin.html',
+  ];
+
+  it('configures client/manifest.json with id="/", brand colors, and separate any/maskable icons', () => {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(ROOT, 'client', 'manifest.json'), 'utf8')
+    );
+    expect(manifest.id).toBe('/');
+    expect(manifest.background_color.toUpperCase()).toBe('#F4F7F6');
+    expect(manifest.theme_color.toUpperCase()).toBe('#0F172A');
+
+    const icons: Array<{ src: string; sizes: string; purpose: string }> = manifest.icons || [];
+    expect(icons.some((i) => i.purpose === 'any maskable')).toBe(false);
+    expect(icons).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ src: '/icons/icon-192.png', sizes: '192x192', purpose: 'any' }),
+        expect.objectContaining({ src: '/icons/icon-512.png', sizes: '512x512', purpose: 'any' }),
+        expect.objectContaining({ src: '/icons/icon-maskable-192.png', sizes: '192x192', purpose: 'maskable' }),
+        expect.objectContaining({ src: '/icons/icon-maskable-512.png', sizes: '512x512', purpose: 'maskable' }),
+      ])
+    );
+
+    for (const icon of icons) {
+      const diskPath = path.join(ROOT, 'client', icon.src.replace(/^\//, ''));
+      expect(fs.existsSync(diskPath), `Manifest icon missing on disk: ${icon.src}`).toBe(true);
+    }
+  });
+
+  it('includes favicon.svg, favicon-32.png, and apple-touch-icon.png in all 8 portal HTML heads', () => {
+    for (const file of portalHtmlFiles) {
+      const html = fs.readFileSync(path.join(ROOT, 'client', file), 'utf8');
+      expect(html, `${file} missing favicon.svg`).toContain('href="/icons/favicon.svg"');
+      expect(html, `${file} missing favicon-32.png`).toContain('href="/icons/favicon-32.png"');
+      expect(html, `${file} missing apple-touch-icon.png`).toContain('href="/icons/apple-touch-icon.png"');
+      expect(html, `${file} missing manifest.json`).toContain('href="/manifest.json"');
+      expect(html, `${file} missing theme-color`).toContain('name="theme-color"');
+    }
+  });
+
+  it('precaches all new brand SVGs and PNGs in client/sw.js', () => {
+    const sw = fs.readFileSync(path.join(ROOT, 'client', 'sw.js'), 'utf8');
+    const expectedAssets = [
+      '/icons/frose-mark.svg',
+      '/icons/favicon.svg',
+      '/icons/favicon-32.png',
+      '/icons/icon-192.png',
+      '/icons/icon-512.png',
+      '/icons/icon-maskable-192.png',
+      '/icons/icon-maskable-512.png',
+      '/icons/apple-touch-icon.png',
+      '/icons/logo-lockup-light.svg',
+      '/icons/logo-lockup-dark.svg',
+    ];
+    for (const asset of expectedAssets) {
+      expect(sw, `sw.js missing precache entry for ${asset}`).toContain(asset);
+    }
+  });
+});

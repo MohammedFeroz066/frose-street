@@ -146,3 +146,55 @@ describe('BRAND-02: PWA Manifest, HTML Head Links & Service Worker Precache', ()
     }
   });
 });
+
+describe('BRAND-03: Cold-Launch Splash, Unified Header Lockups & app.js Fix', () => {
+  const portalHtmlFiles = [
+    'index.html',
+    'login.html',
+    'register.html',
+    'billing.html',
+    'menu-setup.html',
+    'kitchen.html',
+    'packaging.html',
+    'admin.html',
+  ];
+
+  it('implements CSP-safe cold-launch splash in client/js/launch-splash.js with sessionStorage guard', () => {
+    const splashPath = path.join(ROOT, 'client', 'js', 'launch-splash.js');
+    expect(fs.existsSync(splashPath)).toBe(true);
+    const src = fs.readFileSync(splashPath, 'utf8');
+    expect(src).toContain('frose_cold_launch_v1');
+    expect(src).toContain('sessionStorage');
+    expect(src).toContain('logo-lockup-dark.svg');
+    expect(src).toContain('logo-lockup-light.svg');
+    expect(src).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML/);
+  });
+
+  it('defines cold-launch splash and reduced-motion styles in client/css/ui-kit.css', () => {
+    const css = fs.readFileSync(path.join(ROOT, 'client', 'css', 'ui-kit.css'), 'utf8');
+    expect(css).toContain('.frose-launch-splash');
+    expect(css).toContain('prefers-reduced-motion');
+  });
+
+  it('loads launch-splash.js on entry pages and precaches it in client/sw.js', () => {
+    const sw = fs.readFileSync(path.join(ROOT, 'client', 'sw.js'), 'utf8');
+    expect(sw).toContain('/js/launch-splash.js');
+
+    for (const entry of ['index.html', 'login.html', 'billing.html']) {
+      const html = fs.readFileSync(path.join(ROOT, 'client', entry), 'utf8');
+      expect(html, `${entry} missing launch-splash.js`).toContain('/js/launch-splash.js');
+    }
+  });
+
+  it('uses unified /icons/frose-mark.svg brand lockups across all 8 portal HTML pages', () => {
+    for (const file of portalHtmlFiles) {
+      const html = fs.readFileSync(path.join(ROOT, 'client', file), 'utf8');
+      expect(html, `${file} missing unified frose-mark.svg header lockup`).toContain('/icons/frose-mark.svg');
+    }
+  });
+
+  it('fixes undefined pinModal reference in client/js/app.js', () => {
+    const appJs = fs.readFileSync(path.join(ROOT, 'client', 'js', 'app.js'), 'utf8');
+    expect(appJs).not.toMatch(/\bpinModal\b/);
+  });
+});

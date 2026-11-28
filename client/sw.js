@@ -61,6 +61,7 @@ const SECONDARY_PRECACHE_ASSETS = [
   '/js/settings-component.js',
   '/js/receipt-view.js',
   '/js/ios-fast-nav.js',
+  '/js/launch-splash.js',
   '/js/app.js',
   '/js/register.js',
   '/js/billing.js',

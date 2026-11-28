@@ -169,7 +169,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Close modals on clicking outside card
   window.addEventListener('click', (e) => {
-    if (e.target === pinModal) pinModal?.classList.remove('active');
     if (e.target === pairingModal) pairingModal?.classList.remove('active');
   });
 

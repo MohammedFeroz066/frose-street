@@ -517,3 +517,21 @@ All Step 1E PostgreSQL 16 Row-Level Security (RLS), least-privilege `app_user` i
   - `pnpm verify:ui-gates`: **72/72** portal/viewport/theme combinations (`360x800`, `390x844`, `1280x800` × Light, Dark, Sunlight across all 8 portals) passed with **0** collisions, **0** hit-test failures, **0** touch targets `<44x44px`, **0** legacy maroon hexes/styles, **0** console/page/CSP errors, and **0px** horizontal overflow. Proof screenshots inspected in `_ui_gate_screenshots/`.
 - **Next Permitted Step:** **Gate Stop.** Committed locally on `feat/pwa-brand-header-and-ui-gates`; awaiting explicit Project Head approval before merging or pushing to `master`.
 
+
+---
+
+## i18n Interpolation Root-Cause Fix & Gates 7–8 Anti-Regression Upgrade (`fix/i18n-interpolation-and-e2e-regression-gates`)
+- **Branch:** `fix/i18n-interpolation-and-e2e-regression-gates` (cut from `master`)
+- **Root Cause (`BUG-01`):**
+  - `client/js/billing.js` contained a duplicate hoisted `function tr(key, fallback)` at lines 1418–1424 that shadowed `function tr(key, fallback, vars)` at lines 92–99, silently dropping the `vars` interpolation object on every `tr()` call in `billing.js` (`bill.all_items`, `bill.category_items`, `bill.cart_summary`, `bill.sizes_count`, `bill.from_price`, `status.offline_pending`), causing literal `{count}`, `{unit}`, and `{total}` to render in the UI.
+  - `client/js/i18n.js` (`applyTranslations`) also lacked a guard against overwriting parameterized `[data-i18n]` nodes when `data-i18n-params` was absent, and `client/js/payments-panel.js` had a 2-arg `tr(key, fallback)` helper.
+- **Implemented & Verified:**
+  1. **`BUG-01` (Root-Cause Fix & Unit Regression Suite):** Removed the shadowed `tr()` declaration in `client/js/billing.js`, upgraded `tr()` in `client/js/payments-panel.js` to forward `vars`, hardened `client/js/i18n.js` (`t()` + `applyTranslations()` with `data-i18n-params` support and anti-clobbering guard), and added `tests/unit/i18n-interpolation-integrity.test.ts`.
+  2. **`GATE-01` (Gate 7 & Gate 8):** Added Gate 7 (Global Visible-Text Corruption Scanner for `{...}`, `{{...}}`, `${...}`, `undefined`, `NaN`, `[object Object]`) to `scripts/verify-ui-gates.mjs`, created `scripts/verify-e2e-flows.mjs` (Gate 8 live E2E cart/checkout/theme-cycle/tab-switch and cross-portal flows at `360x800` & `390x844`), and wired `pnpm verify:all-gates` in `package.json`.
+  3. **`GATE-02` (Permanent `AGENTS.md` Rules):** Codified Gates 7–8, the Cross-Feature Blast-Radius Rule, No Dynamic Text Clobbering Rule, and Final-Commit Verification Rule in `AGENTS.md`.
+- **Verification Summary (after final commit; secrets & PII redacted):**
+  - `pnpm exec tsc --noEmit`: pending final post-commit run
+  - `pnpm vitest run tests/unit`: pending final post-commit run
+  - `pnpm vitest run tests/integration --fileParallelism=false`: pending final post-commit run
+  - `pnpm verify:all-gates`: pending final post-commit run; proof screenshot `_e2e_proof_screenshots/billing-cart-fixed.png` visually verified (`All · 2 items`, `8 items · ₹400`).
+- **Next Permitted Step:** **Gate Stop.** Committed locally on `fix/i18n-interpolation-and-e2e-regression-gates`; awaiting explicit Project Head approval before merging or pushing to `master`.

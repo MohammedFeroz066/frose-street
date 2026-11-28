@@ -571,9 +571,24 @@
       : (Object.prototype.hasOwnProperty.call(LOCALES.en, key) ? LOCALES.en[key] : key);
 
     if (!vars || typeof vars !== 'object') return template;
-    return String(template).replace(/\{(\w+)\}/g, function (_, name) {
-      return Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : '{' + name + '}';
+    return String(template).replace(/\{\{(\w+)\}\}|\{(\w+)\}/g, function (match, dblName, sglName) {
+      var name = dblName || sglName;
+      if (!Object.prototype.hasOwnProperty.call(vars, name)) return match;
+      var val = vars[name];
+      if (val === undefined || val === null) return '';
+      return String(val);
     });
+  }
+
+  function parseNodeParams(node) {
+    var raw = (node.dataset && node.dataset.i18nParams) || (node.getAttribute && node.getAttribute('data-i18n-params'));
+    if (!raw) return null;
+    try {
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   function applyTranslations(root) {
@@ -591,7 +606,11 @@
       var node = nodes[i];
       var key = (node.dataset && node.dataset.i18n) || (node.getAttribute && node.getAttribute('data-i18n'));
       if (key) {
-        node.textContent = t(key);
+        var params = parseNodeParams(node);
+        var translated = params ? t(key, params) : t(key);
+        if (params || !/\{\{?[a-zA-Z_][a-zA-Z0-9_.-]*\}?\}/.test(translated)) {
+          node.textContent = translated;
+        }
       }
     }
 

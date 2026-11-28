@@ -388,6 +388,30 @@ async function main() {
           for (const t of domReport.touchFailures) failures.push(`[Gate 2 TouchTarget] ${label}: ${t}`);
           for (const m of domReport.maroonFailures) failures.push(`[Gate 4 ComputedMaroon] ${label}: ${m}`);
 
+          // Gate 7: Global Visible-Text Corruption Scanner
+          const textCorruption = await page.evaluate(() => {
+            const text = document.body ? document.body.innerText || '' : '';
+            const patterns = [
+              { name: 'raw-braces', re: /\{[a-zA-Z_][a-zA-Z0-9_.-]*\}/g },
+              { name: 'double-braces', re: /\{\{.*?\}\}/g },
+              { name: 'template-expr', re: /\$\{.*?\}/g },
+              { name: 'undefined-word', re: /\bundefined\b/g },
+              { name: 'nan-word', re: /\bNaN\b/g },
+              { name: 'object-coercion', re: /\[object Object\]/g },
+            ];
+            const hits = [];
+            for (const p of patterns) {
+              const m = text.match(p.re);
+              if (m && m.length > 0) {
+                hits.push(`${p.name}: ${m.slice(0, 3).join(', ')}`);
+              }
+            }
+            return hits;
+          });
+          for (const tc of textCorruption) {
+            failures.push(`[Gate 7 TextCorruption] ${label}: ${tc}`);
+          }
+
           // Save visual proof screenshots on mobile light theme for key portals
           if (vp.mobile && theme === 'light' && SCREENSHOT_PORTALS.has(portal)) {
             const slug = portal.replace(/^\//, '').replace('.html', '');
@@ -411,7 +435,7 @@ async function main() {
     console.error(`FAILED (${failures.length} issues):\n` + failures.join('\n'));
     process.exit(1);
   }
-  console.log('ALL 6 UI/UX GATES PASSED WITH 0 FAILURES.');
+  console.log('ALL 7 UI/UX & TEXT-CORRUPTION GATES PASSED WITH 0 FAILURES.');
 }
 
 main().catch((err) => {

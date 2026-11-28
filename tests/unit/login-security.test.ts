@@ -192,14 +192,15 @@ describe('Login Security & Lockout System Tests', () => {
   });
 
   describe('3. Login UI Security Validations', () => {
-    it('login.html contains eye icon toggle and lockout countdown, eliminates PIN login, and links cleanly to /register.html', () => {
+    it('login.html contains eye icon toggle and lockout countdown, eliminates PIN login, and removes self-registration link', () => {
       const loginHtml = fs.readFileSync(path.resolve('client/login.html'), 'utf8');
 
-      // PIN Login removed; VENDOR-04 restored clean New stall? -> /register.html link
+      // Self-registration removed: only Super Admin can create stalls
       expect(loginHtml).not.toContain('4-Digit Quick PIN');
       expect(loginHtml).not.toContain('section-pin-login');
       expect(loginHtml).not.toContain('Register Stall in 60s');
-      expect(loginHtml).toContain('/register.html');
+      expect(loginHtml).not.toContain('/register.html');
+      expect(loginHtml).not.toContain('Create account');
 
       // Eye toggle present
       expect(loginHtml).toContain('btn-toggle-password');

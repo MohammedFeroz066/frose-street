@@ -44,7 +44,7 @@ describe('VENDOR-04: Cross-Subportal Theme Harmony, Zero Emojis & Ratio/Touch Fi
     const loginHtml = fs.readFileSync(path.join(clientDir, 'login.html'), 'utf8');
     expect(loginHtml).not.toContain('style="background: #F6F7F9');
     expect(loginHtml).not.toContain('color: #0F172A');
-    expect(loginHtml).toContain('/register.html');
+    expect(loginHtml).not.toContain('/register.html');
 
     const menuSetupHtml = fs.readFileSync(path.join(clientDir, 'menu-setup.html'), 'utf8');
     expect(menuSetupHtml).not.toContain('#700A18');

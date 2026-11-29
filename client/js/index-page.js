@@ -17,6 +17,10 @@
     if (targetEl) targetEl.classList.add('active');
     if (tab === 'inventory') {
       window.location.href = '/menu-setup';
+      return;
+    }
+    if (window.FroseNav && typeof window.FroseNav.recordIndexTab === 'function') {
+      window.FroseNav.recordIndexTab(tab);
     }
   };
   window.handleLogout = async function () {

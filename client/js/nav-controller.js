@@ -12,6 +12,8 @@
   var STACK_KEY = 'frose_nav_stack_v1';
   var MAX_STACK_DEPTH = 30;
   var activeTabOverride = null;
+  var activeIndexTab = 'dashboard';
+  var suppressNextPopstate = false;
   var ROOT_PATHS = {
     '/index.html': true,
     '/login.html': true,
@@ -120,14 +122,14 @@
     } catch (_) {}
   }
 
-  function syncHistoryState(entry, stackLen, usePush) {
+  function syncHistoryState(entry, stackLen, usePush, extraFlags) {
     if (!global.history) return;
     var nextState = Object.assign({}, global.history.state || {}, {
       froseNavPath: entry.path,
       froseNavTab: entry.tab || null,
       froseNavIndex: Math.max(0, stackLen - 1),
       froseTab: entry.tab || undefined,
-    });
+    }, extraFlags || {});
     try {
       if (usePush && typeof global.history.pushState === 'function') {
         global.history.pushState(nextState, '', '');
@@ -232,28 +234,75 @@
     var currentPath = normalizePath(global.location && global.location.pathname);
     if (currentPath !== '/billing.html') return;
 
+    var prevTab = activeTabOverride || getCurrentTab() || 'bill';
     activeTabOverride = tab;
-    var entry = { path: '/billing.html', tab: tab };
-    var stack = readStack();
-    var top = stack[stack.length - 1];
-    if (entriesEqual(top, entry)) return;
 
+    var stack = readStack().filter(function (item) {
+      return !(item.path === '/billing.html' && item.tab && item.tab !== 'bill');
+    });
+    if (!stack.some(function (item) { return item.path === '/billing.html' && item.tab === 'bill'; })) {
+      stack.push({ path: '/billing.html', tab: 'bill' });
+    }
+
+    if (tab === 'bill') {
+      if (stack.length > MAX_STACK_DEPTH) stack = stack.slice(-MAX_STACK_DEPTH);
+      writeStack(stack);
+      syncHistoryState({ path: '/billing.html', tab: 'bill' }, stack.length, false, { frosePortalTab: false });
+      return;
+    }
+
+    var entry = { path: '/billing.html', tab: tab };
     stack.push(entry);
     if (stack.length > MAX_STACK_DEPTH) stack = stack.slice(-MAX_STACK_DEPTH);
     writeStack(stack);
-    syncHistoryState(entry, stack.length, true);
+
+    // Push at most ONE controlled sub-tab history entry when leaving Bill;
+    // replaceState when switching between sub-tabs (Orders -> Menu -> Settings).
+    var alreadyOnSubTab = Boolean(
+      (global.history && global.history.state && global.history.state.frosePortalTab === true) ||
+      (prevTab && prevTab !== 'bill')
+    );
+    syncHistoryState(entry, stack.length, !alreadyOnSubTab, { frosePortalTab: true });
+  }
+
+  function recordIndexTab(rawTab) {
+    var currentPath = normalizePath(global.location && global.location.pathname);
+    if (currentPath !== '/index.html') return;
+    var tab = String(rawTab || 'dashboard').trim().toLowerCase() || 'dashboard';
+    var prevTab = activeIndexTab;
+    activeIndexTab = tab;
+    if (tab === 'dashboard') {
+      syncHistoryState({ path: '/index.html', tab: null }, 0, false, { froseIndexTab: false });
+      return;
+    }
+    var alreadyOnSubTab = Boolean(
+      (global.history && global.history.state && global.history.state.froseIndexTab === true) ||
+      (prevTab && prevTab !== 'dashboard')
+    );
+    syncHistoryState({ path: '/index.html', tab: tab }, 1, !alreadyOnSubTab, { froseIndexTab: true });
   }
 
   function back(opts) {
     var options = opts || {};
     var fromPopstate = Boolean(options.fromPopstate);
 
-    // 1. Close topmost open modal/sheet/drawer first
+    // Tier 1: Close topmost open modal/sheet/drawer first
     if (closeActiveOverlay(fromPopstate)) {
       return;
     }
 
     var current = getCurrentEntry();
+
+    // Tier 2 (Root Index): return from sub-tab to Dashboard, never exit to login
+    if (current.path === '/index.html') {
+      if (activeIndexTab && activeIndexTab !== 'dashboard' && typeof global.switchTab === 'function') {
+        activeIndexTab = 'dashboard';
+        var dashPill = global.document && global.document.querySelector('.nav-tab-pill');
+        global.switchTab('dashboard', dashPill || null);
+      }
+      return;
+    }
+
     if (ROOT_PATHS[current.path]) {
       return;
     }
@@ -264,28 +313,34 @@
       return;
     }
 
-    var stack = readStack();
-
-    // Pop current screen/tab if it sits on top
-    if (stack.length > 0 && entriesEqual(stack[stack.length - 1], current)) {
-      stack.pop();
+    // Tier 2 (Billing): from ANY sub-tab (orders/menu/payments/settings), return directly to Bill Home tab
+    if (current.path === '/billing.html' && current.tab && current.tab !== 'bill' && typeof global.switchWorkspaceTab === 'function') {
+      activeTabOverride = 'bill';
+      var cleanStack = readStack().filter(function (item) {
+        return !(item.path === '/billing.html' && item.tab && item.tab !== 'bill');
+      });
+      if (!cleanStack.some(function (item) { return item.path === '/billing.html' && item.tab === 'bill'; })) {
+        cleanStack.push({ path: '/billing.html', tab: 'bill' });
+      }
+      writeStack(cleanStack);
+      global.switchWorkspaceTab('bill', { fromPopstate: true, fromNavStack: true });
+      if (!fromPopstate && global.history && global.history.state && global.history.state.frosePortalTab === true && typeof global.history.back === 'function') {
+        suppressNextPopstate = true;
+        global.history.back();
+      } else {
+        syncHistoryState({ path: '/billing.html', tab: 'bill' }, cleanStack.length, false, { frosePortalTab: false });
+      }
+      return;
     }
+
+    // Tier 3: Exit current child portal to previous page or deterministic /index.html
+    var stack = readStack().filter(function (item) {
+      return item.path !== current.path;
+    });
 
     while (stack.length > 0) {
       var prev = stack[stack.length - 1];
       if (AUTH_ROUTES[prev.path]) {
-        stack.pop();
-        continue;
-      }
-      if (prev.path === current.path) {
-        if (current.path === '/billing.html' && prev.tab && prev.tab !== current.tab && typeof global.switchWorkspaceTab === 'function') {
-          writeStack(stack);
-          activeTabOverride = prev.tab;
-          global.switchWorkspaceTab(prev.tab, { fromPopstate: true, fromNavStack: true });
-          syncHistoryState(prev, stack.length, false);
-          return;
-        }
-        // Prevent self-looping to the same path
         stack.pop();
         continue;
       }
@@ -294,14 +349,7 @@
       return;
     }
 
-    // Empty stack deterministic fallback
     writeStack([]);
-    if (current.path === '/billing.html' && current.tab && current.tab !== 'bill' && typeof global.switchWorkspaceTab === 'function') {
-      global.switchWorkspaceTab('bill', { fromPopstate: true, fromNavStack: true });
-      syncHistoryState({ path: '/billing.html', tab: 'bill' }, 1, false);
-      return;
-    }
-
     navigate(getEmptyFallbackUrl(current));
   }
 
@@ -310,6 +358,10 @@
 
   if (typeof global.addEventListener === 'function') {
     global.addEventListener('popstate', function () {
+      if (suppressNextPopstate) {
+        suppressNextPopstate = false;
+        return;
+      }
       if (global.FroseUI && typeof global.FroseUI.consumeSuppressedPopstate === 'function') {
         if (global.FroseUI.consumeSuppressedPopstate()) return;
       }
@@ -343,6 +395,7 @@
     back: back,
     navigate: navigate,
     recordTab: recordTab,
+    recordIndexTab: recordIndexTab,
     normalizeTab: normalizeTab,
     getStack: readStack,
   };

@@ -218,23 +218,28 @@ describe('NAV-03: Deterministic Navigation Stack & Single-Tap Behavior', () => {
     expect(ctx.switchedTabs).toEqual([]);
   });
 
-  it('steps back through exact previous tabs and pages in the stack rather than jumping to arbitrary routes', () => {
+  it('returns directly from any sub-tab (orders/menu/payments/settings) to Bill home tab, then exits to /index.html on second back', () => {
     const ctx = loadNavController({
       pathname: '/billing.html',
       search: '?tab=payments',
       authenticated: true,
       initialStack: [
         { path: '/index.html', tab: null },
-        { path: '/billing.html', tab: 'orders' },
+        { path: '/billing.html', tab: 'bill' },
       ],
     });
 
-    // Current entry (/billing.html, payments) is on top; back() should return to orders tab first
+    // Switch through multiple sub-tabs: orders -> menu -> settings
+    ctx.FroseNav.recordTab('orders');
+    ctx.FroseNav.recordTab('menu');
+    ctx.FroseNav.recordTab('settings');
+
+    // First back() from Settings MUST return directly to Bill home tab (not Menu or Orders)
     ctx.FroseNav.back();
-    expect(ctx.switchedTabs).toEqual([{ tab: 'orders', opts: { fromPopstate: true, fromNavStack: true } }]);
+    expect(ctx.switchedTabs).toEqual([{ tab: 'bill', opts: { fromPopstate: true, fromNavStack: true } }]);
     expect(ctx.navigatedTo).toEqual([]);
 
-    // Next back() should navigate to /index.html (the actual previous page)
+    // Second back() while on Bill MUST exit Billing back to /index.html
     ctx.FroseNav.back();
     expect(ctx.navigatedTo).toEqual(['/index.html']);
   });

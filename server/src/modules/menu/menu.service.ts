@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { Database } from '../../db/types.js';
 import { AppError } from '../../errors/app-error.js';
 import { STREET_MENU_PRESETS } from './menu.presets.js';
@@ -142,6 +142,8 @@ export class MenuService {
     }
 
     const normalizedVariants = normalizeVariantsInput(input.variants);
+    const categoryName = input.category?.trim() || 'General';
+    await MenuService.ensureCategoryExists(db, vendorId, categoryName);
 
     // Determine display order if not specified
     let displayOrder = input.displayOrder;
@@ -162,7 +164,7 @@ export class MenuService {
         vendor_id: vendorId,
         name: input.name.trim(),
         price_paise: BigInt(input.pricePaise),
-        category: input.category?.trim() || 'General',
+        category: categoryName,
         emoji_icon: input.emojiIcon || '🍽️',
         color_hex: input.colorHex || '#f59e0b',
         image_url: input.imageUrl || null,
@@ -215,13 +217,19 @@ export class MenuService {
     const updatePayload: any = {};
     if (input.name !== undefined) updatePayload.name = input.name.trim();
     if (input.pricePaise !== undefined) updatePayload.price_paise = BigInt(input.pricePaise);
-    if (input.category !== undefined) updatePayload.category = input.category.trim();
+    if (input.category !== undefined) {
+      const nextCat = input.category.trim() || 'General';
+      await MenuService.ensureCategoryExists(db, vendorId, nextCat);
+      updatePayload.category = nextCat;
+    }
     if (input.emojiIcon !== undefined) updatePayload.emoji_icon = input.emojiIcon;
     if (input.colorHex !== undefined) updatePayload.color_hex = input.colorHex;
     if (input.imageUrl !== undefined) updatePayload.image_url = input.imageUrl || null;
     if (input.isVeg !== undefined) updatePayload.is_veg = input.isVeg;
     if (input.variants !== undefined) {
       const normalizedVariants = normalizeVariantsInput(input.variants);
+    const categoryName = input.category?.trim() || 'General';
+    await MenuService.ensureCategoryExists(db, vendorId, categoryName);
       updatePayload.variants_json = normalizedVariants ? JSON.stringify(normalizedVariants) : null;
     }
     if (input.displayOrder !== undefined) updatePayload.display_order = input.displayOrder;
@@ -338,6 +346,9 @@ export class MenuService {
     const insertedItems: any[] = [];
 
     for (const item of preset.items) {
+      if (item.category) {
+        await MenuService.ensureCategoryExists(db, vendorId, item.category);
+      }
       const inserted = await db
         .insertInto('menu_items')
         .values({
@@ -386,5 +397,309 @@ export class MenuService {
       totalItems: value.items.length,
       previewItems: value.items.slice(0, 3).map((i) => `${i.emojiIcon} ${i.name} (₹${i.pricePaise / 100})`),
     }));
+  }
+
+  /**
+   * Ensures a category row exists for a vendor (idempotent, case-insensitive)
+   */
+  static async ensureCategoryExists(db: Kysely<Database>, vendorId: string, rawName: string) {
+    const name = rawName.trim().slice(0, 80);
+    if (!name) return null;
+
+    const existing = await db
+      .selectFrom('menu_categories')
+      .selectAll()
+      .where('vendor_id', '=', vendorId)
+      .where(sql<boolean>`LOWER(name) = LOWER(${name})`)
+      .executeTakeFirst();
+
+    if (existing) return existing;
+
+    const highest = await db
+      .selectFrom('menu_categories')
+      .select('display_order')
+      .where('vendor_id', '=', vendorId)
+      .orderBy('display_order', 'desc')
+      .executeTakeFirst();
+
+    return db
+      .insertInto('menu_categories')
+      .values({
+        vendor_id: vendorId,
+        name,
+        display_order: (highest?.display_order ?? -1) + 1,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  }
+
+  /**
+   * Lists all categories for a vendor with active item counts
+   */
+  static async getCategories(db: Kysely<Database>, vendorId: string) {
+    const cats = await db
+      .selectFrom('menu_categories')
+      .selectAll()
+      .where('vendor_id', '=', vendorId)
+      .orderBy('display_order', 'asc')
+      .orderBy('created_at', 'asc')
+      .execute();
+
+    const items = await db
+      .selectFrom('menu_items')
+      .select(['category'])
+      .where('vendor_id', '=', vendorId)
+      .where('is_active', '=', true)
+      .execute();
+
+    const countMap = new Map<string, number>();
+    for (const row of items) {
+      const key = (row.category || 'General').trim().toLowerCase();
+      countMap.set(key, (countMap.get(key) || 0) + 1);
+    }
+
+    return cats.map((c) => ({
+      id: c.id,
+      vendorId: c.vendor_id,
+      name: c.name,
+      displayOrder: c.display_order,
+      itemCount: countMap.get(c.name.trim().toLowerCase()) || 0,
+      createdAt: c.created_at,
+      updatedAt: c.updated_at,
+    }));
+  }
+
+  /**
+   * Creates a new category with case-insensitive duplicate validation per vendor
+   */
+  static async createCategory(
+    db: Kysely<Database>,
+    vendorId: string,
+    input: { name: string; displayOrder?: number },
+  ) {
+    const name = typeof input.name === 'string' ? input.name.trim().slice(0, 80) : '';
+    if (!name) {
+      throw AppError.badRequest('Category name is required', 'MISSING_CATEGORY_NAME');
+    }
+
+    const dup = await db
+      .selectFrom('menu_categories')
+      .select('id')
+      .where('vendor_id', '=', vendorId)
+      .where(sql<boolean>`LOWER(name) = LOWER(${name})`)
+      .executeTakeFirst();
+
+    if (dup) {
+      throw AppError.conflict(`Category "${name}" already exists`, 'DUPLICATE_CATEGORY');
+    }
+
+    let displayOrder = input.displayOrder;
+    if (displayOrder === undefined) {
+      const highest = await db
+        .selectFrom('menu_categories')
+        .select('display_order')
+        .where('vendor_id', '=', vendorId)
+        .orderBy('display_order', 'desc')
+        .executeTakeFirst();
+      displayOrder = (highest?.display_order ?? -1) + 1;
+    }
+
+    const created = await db
+      .insertInto('menu_categories')
+      .values({
+        vendor_id: vendorId,
+        name,
+        display_order: displayOrder,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    const formatted = {
+      id: created.id,
+      vendorId: created.vendor_id,
+      name: created.name,
+      displayOrder: created.display_order,
+      itemCount: 0,
+      createdAt: created.created_at,
+      updatedAt: created.updated_at,
+    };
+
+    try {
+      WebSocketHub.broadcast(vendorId, 'menu:category_created', formatted);
+    } catch (_) {}
+
+    return formatted;
+  }
+
+  /**
+   * Renames/updates a category and propagates the new name to all linked menu items
+   */
+  static async updateCategory(
+    db: Kysely<Database>,
+    vendorId: string,
+    categoryId: string,
+    input: { name?: string; displayOrder?: number },
+  ) {
+    const existing = await db
+      .selectFrom('menu_categories')
+      .selectAll()
+      .where('id', '=', categoryId)
+      .where('vendor_id', '=', vendorId)
+      .executeTakeFirst();
+
+    if (!existing) {
+      throw AppError.notFound('Category not found or does not belong to your stall', 'CATEGORY_NOT_FOUND');
+    }
+
+    const nextName = input.name !== undefined ? input.name.trim().slice(0, 80) : existing.name;
+    if (!nextName) {
+      throw AppError.badRequest('Category name cannot be empty', 'MISSING_CATEGORY_NAME');
+    }
+
+    if (nextName.toLowerCase() !== existing.name.toLowerCase()) {
+      const dup = await db
+        .selectFrom('menu_categories')
+        .select('id')
+        .where('vendor_id', '=', vendorId)
+        .where('id', '!=', categoryId)
+        .where(sql<boolean>`LOWER(name) = LOWER(${nextName})`)
+        .executeTakeFirst();
+
+      if (dup) {
+        throw AppError.conflict(`Category "${nextName}" already exists`, 'DUPLICATE_CATEGORY');
+      }
+    }
+
+    const updatedCat = await db
+      .updateTable('menu_categories')
+      .set({
+        name: nextName,
+        display_order: input.displayOrder !== undefined ? input.displayOrder : existing.display_order,
+        updated_at: new Date(),
+      })
+      .where('id', '=', categoryId)
+      .where('vendor_id', '=', vendorId)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    let updatedItemsCount = 0;
+    if (nextName !== existing.name) {
+      const updatedItems = await db
+        .updateTable('menu_items')
+        .set({ category: nextName })
+        .where('vendor_id', '=', vendorId)
+        .where(sql<boolean>`LOWER(COALESCE(category, '')) = LOWER(${existing.name})`)
+        .returning('id')
+        .execute();
+      updatedItemsCount = updatedItems.length;
+    }
+
+    const countRow = await db
+      .selectFrom('menu_items')
+      .select('id')
+      .where('vendor_id', '=', vendorId)
+      .where('is_active', '=', true)
+      .where(sql<boolean>`LOWER(COALESCE(category, '')) = LOWER(${nextName})`)
+      .execute();
+
+    const formatted = {
+      id: updatedCat.id,
+      vendorId: updatedCat.vendor_id,
+      name: updatedCat.name,
+      displayOrder: updatedCat.display_order,
+      itemCount: countRow.length,
+      createdAt: updatedCat.created_at,
+      updatedAt: updatedCat.updated_at,
+    };
+
+    try {
+      WebSocketHub.broadcast(vendorId, 'menu:category_updated', {
+        category: formatted,
+        oldName: existing.name,
+        newName: nextName,
+        updatedItemsCount,
+      });
+    } catch (_) {}
+
+    return {
+      category: formatted,
+      oldName: existing.name,
+      updatedItemsCount,
+    };
+  }
+
+  /**
+   * Deletes a category and safely reassigns any linked menu items to a target category (default: 'General')
+   */
+  static async deleteCategory(
+    db: Kysely<Database>,
+    vendorId: string,
+    categoryId: string,
+    options?: { reassignTo?: string },
+  ) {
+    const existing = await db
+      .selectFrom('menu_categories')
+      .selectAll()
+      .where('id', '=', categoryId)
+      .where('vendor_id', '=', vendorId)
+      .executeTakeFirst();
+
+    if (!existing) {
+      throw AppError.notFound('Category not found or does not belong to your stall', 'CATEGORY_NOT_FOUND');
+    }
+
+    const linkedItems = await db
+      .selectFrom('menu_items')
+      .select(['id'])
+      .where('vendor_id', '=', vendorId)
+      .where('is_active', '=', true)
+      .where(sql<boolean>`LOWER(COALESCE(category, '')) = LOWER(${existing.name})`)
+      .execute();
+
+    let reassignedTo: string | null = null;
+    let reassignedCount = 0;
+
+    if (linkedItems.length > 0) {
+      const requestedTarget = options?.reassignTo?.trim().slice(0, 80);
+      const targetName =
+        requestedTarget && requestedTarget.toLowerCase() !== existing.name.toLowerCase()
+          ? requestedTarget
+          : existing.name.toLowerCase() === 'general'
+            ? 'Uncategorized'
+            : 'General';
+
+      await MenuService.ensureCategoryExists(db, vendorId, targetName);
+
+      const updated = await db
+        .updateTable('menu_items')
+        .set({ category: targetName })
+        .where('vendor_id', '=', vendorId)
+        .where(sql<boolean>`LOWER(COALESCE(category, '')) = LOWER(${existing.name})`)
+        .returning('id')
+        .execute();
+
+      reassignedTo = targetName;
+      reassignedCount = updated.length;
+    }
+
+    await db
+      .deleteFrom('menu_categories')
+      .where('id', '=', categoryId)
+      .where('vendor_id', '=', vendorId)
+      .execute();
+
+    const result = {
+      success: true,
+      deletedCategoryId: categoryId,
+      deletedName: existing.name,
+      reassignedTo,
+      reassignedCount,
+    };
+
+    try {
+      WebSocketHub.broadcast(vendorId, 'menu:category_deleted', result);
+    } catch (_) {}
+
+    return result;
   }
 }

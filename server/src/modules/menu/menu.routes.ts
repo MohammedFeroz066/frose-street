@@ -62,6 +62,20 @@ const CreateMenuSchema = z.object({
 const UpdateMenuSchema = CreateMenuSchema.partial().strict();
 const MenuIdParamSchema = z.object({ id: z.string().min(1).max(100) }).strict();
 
+const CreateCategorySchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  displayOrder: z.number().int().optional(),
+}).strict();
+
+const UpdateCategorySchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  displayOrder: z.number().int().optional(),
+}).strict();
+
+const DeleteCategoryQuerySchema = z.object({
+  reassignTo: z.string().trim().min(1).max(80).optional(),
+}).strict();
+
 export const menuRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   /**
    * GET /api/v1/menu
@@ -81,6 +95,79 @@ export const menuRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       items,
     });
   });
+
+  /**
+   * GET /api/v1/menu/categories
+   * Lists all vendor categories with active item counts
+   */
+  app.get('/categories', { preHandler: [requireAuth] }, async (request, reply) => {
+    const categories = await withTenantContext(request.user!.sub, (db) =>
+      MenuService.getCategories(db, request.user!.sub),
+    );
+    return reply.status(200).send({
+      status: 'success',
+      count: categories.length,
+      categories,
+    });
+  });
+
+  /**
+   * POST /api/v1/menu/categories
+   * Creates a new vendor category
+   */
+  app.post(
+    '/categories',
+    { preHandler: [requireAuth, requireRole('owner', 'cashier')] },
+    async (request, reply) => {
+      const body = validateSchema(CreateCategorySchema, request.body);
+      const category = await withTenantContext(request.user!.sub, (db) =>
+        MenuService.createCategory(db, request.user!.sub, body),
+      );
+      return reply.status(201).send({
+        status: 'success',
+        message: `Category "${category.name}" created`,
+        category,
+      });
+    },
+  );
+
+  /**
+   * PUT /api/v1/menu/categories/:id
+   * Renames/updates a category and propagates to linked menu items
+   */
+  app.put(
+    '/categories/:id',
+    { preHandler: [requireAuth, requireRole('owner', 'cashier')] },
+    async (request, reply) => {
+      const params = validateSchema(MenuIdParamSchema, request.params);
+      const body = validateSchema(UpdateCategorySchema, request.body || {});
+      const result = await withTenantContext(request.user!.sub, (db) =>
+        MenuService.updateCategory(db, request.user!.sub, params.id, body),
+      );
+      return reply.status(200).send({
+        status: 'success',
+        message: `Category renamed to "${result.category.name}"`,
+        ...result,
+      });
+    },
+  );
+
+  /**
+   * DELETE /api/v1/menu/categories/:id
+   * Deletes a category and safely reassigns any linked menu items
+   */
+  app.delete(
+    '/categories/:id',
+    { preHandler: [requireAuth, requireRole('owner', 'cashier')] },
+    async (request, reply) => {
+      const params = validateSchema(MenuIdParamSchema, request.params);
+      const query = validateSchema(DeleteCategoryQuerySchema, request.query || {});
+      const result = await withTenantContext(request.user!.sub, (db) =>
+        MenuService.deleteCategory(db, request.user!.sub, params.id, { reassignTo: query.reassignTo }),
+      );
+      return reply.status(200).send(result);
+    },
+  );
 
   /**
    * GET /api/v1/menu/presets

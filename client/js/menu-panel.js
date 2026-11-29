@@ -138,7 +138,7 @@
       ])
     );
 
-    var chipRow = el('div', { class: 'saas-chip-row', style: 'margin-bottom: 12px;' });
+    var chipRow = el('div', { class: 'saas-chip-row', style: 'margin-bottom: 10px;' });
     chipRow.appendChild(
       el('button', {
         type: 'button',
@@ -157,6 +157,57 @@
       );
     });
     root.appendChild(chipRow);
+
+    if (categories.length > 0) {
+      var catManageRow = el('div', {
+        id: 'menu-category-manage-list',
+        style: 'display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;',
+      });
+      categories.forEach(function (cat) {
+        var count = catalog.filter(function (d) {
+          return String(d.category || '').toLowerCase() === cat.toLowerCase();
+        }).length;
+        var editSvg = global.FroseSafeDom.svgEl('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, [
+          global.FroseSafeDom.svgEl('path', { d: 'M12 20h9' }),
+          global.FroseSafeDom.svgEl('path', { d: 'M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z' }),
+        ]);
+        var delSvg = global.FroseSafeDom.svgEl('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, [
+          global.FroseSafeDom.svgEl('polyline', { points: '3 6 5 6 21 6' }),
+          global.FroseSafeDom.svgEl('path', { d: 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }),
+          global.FroseSafeDom.svgEl('path', { d: 'M10 11v6' }),
+          global.FroseSafeDom.svgEl('path', { d: 'M14 11v6' }),
+        ]);
+        catManageRow.appendChild(
+          el('div', {
+            class: 'saas-card',
+            'data-category-row': cat,
+            style: 'display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border-radius: 12px;',
+          }, [
+            el('span', { style: 'font-size: 13px; font-weight: 700;' }, cat + ' (' + count + ')'),
+            el('button', {
+              type: 'button',
+              class: 'saas-btn saas-btn-secondary btn-edit-category',
+              'data-edit-category': cat,
+              'aria-label': 'Rename category ' + cat,
+              title: 'Rename category',
+              style: 'min-width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center;',
+              on: { click: function () { if (ws().openEditCategoryModal) ws().openEditCategoryModal(cat); } },
+            }, [editSvg]),
+            el('button', {
+              type: 'button',
+              class: 'saas-btn saas-btn-danger btn-delete-category',
+              'data-delete-category': cat,
+              'aria-label': 'Delete category ' + cat,
+              title: 'Delete category',
+              style: 'min-width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center;',
+              on: { click: function () { if (ws().openDeleteCategoryModal) ws().openDeleteCategoryModal(cat); } },
+            }, [delSvg]),
+          ])
+        );
+      });
+      root.appendChild(catManageRow);
+    }
+
     root.appendChild(el('div', { id: 'menu-manager-list', class: 'pos-list-stack' }));
     renderItemsOnly();
 

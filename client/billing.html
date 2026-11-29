@@ -544,8 +544,52 @@
           <label class="saas-label" for="input-new-section-name">Category Name *</label>
           <input type="text" id="input-new-section-name" class="saas-input" placeholder="e.g. Momos, Tea, Biryani" required>
         </div>
+        <div id="add-section-error" class="saas-error-text" style="display: none; color: #ef4444; font-size: 13px; font-weight: 700;"></div>
         <button type="submit" class="saas-btn saas-btn-primary saas-btn-block">Create Category</button>
       </form>
+    </div>
+  </div>
+
+  <div class="saas-sheet-backdrop modal-overlay" id="modal-edit-category">
+    <div class="saas-sheet" role="dialog" aria-modal="true" aria-label="Rename Category">
+      <div class="saas-sheet-handle"></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3 style="margin: 0; font-size: 17px; font-weight: 800;">Rename Category</h3>
+        <button type="button" class="saas-btn saas-btn-secondary" data-click="closeModal" data-arg="modal-edit-category" style="min-width: 44px; min-height: 44px; padding: 0 12px;" aria-label="Close">&times;</button>
+      </div>
+      <form data-submit="submitEditCategory" style="display: flex; flex-direction: column; gap: 12px;">
+        <input type="hidden" id="edit-category-id" value="">
+        <input type="hidden" id="edit-category-old-name" value="">
+        <div class="saas-field">
+          <label class="saas-label" for="input-edit-category-name">New Category Name *</label>
+          <input type="text" id="input-edit-category-name" class="saas-input" placeholder="e.g. Tandoori Momos" maxlength="80" required>
+        </div>
+        <div id="edit-category-error" class="saas-error-text" style="display: none; color: #ef4444; font-size: 13px; font-weight: 700;"></div>
+        <button type="submit" id="btn-submit-edit-category" class="saas-btn saas-btn-primary saas-btn-block">Save Category Name</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="saas-sheet-backdrop modal-overlay" id="modal-delete-category">
+    <div class="saas-sheet" role="dialog" aria-modal="true" aria-label="Delete Category">
+      <div class="saas-sheet-handle"></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3 style="margin: 0; font-size: 17px; font-weight: 800;">Delete Category</h3>
+        <button type="button" class="saas-btn saas-btn-secondary" data-click="closeModal" data-arg="modal-delete-category" style="min-width: 44px; min-height: 44px; padding: 0 12px;" aria-label="Close">&times;</button>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 12px;">
+        <input type="hidden" id="delete-category-id" value="">
+        <input type="hidden" id="delete-category-name" value="">
+        <p id="delete-category-impact" style="margin: 0; font-size: 14px; color: var(--text-secondary); line-height: 1.5;"></p>
+        <div class="saas-field" id="delete-category-reassign-wrap" style="display: none;">
+          <label class="saas-label" for="select-delete-category-reassign">Move dishes to category</label>
+          <select id="select-delete-category-reassign" class="saas-input"></select>
+        </div>
+        <div style="display: flex; gap: 10px; margin-top: 4px;">
+          <button type="button" class="saas-btn saas-btn-secondary" style="flex: 1; min-height: 44px;" data-click="closeModal" data-arg="modal-delete-category">Cancel</button>
+          <button type="button" id="btn-confirm-delete-category" class="saas-btn saas-btn-danger" style="flex: 1; min-height: 44px;" data-click="confirmDeleteCategory">Delete Category</button>
+        </div>
+      </div>
     </div>
   </div>
 

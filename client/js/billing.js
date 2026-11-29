@@ -12,6 +12,7 @@
 
   let menuCatalog = [];
   let customCategories = [];
+  let categoryRecords = [];
   // cartKey -> { key, item, variantName, unitPricePaise: BigInt, quantity }
   const cart = new Map();
   let activeCategory = 'all';
@@ -311,10 +312,30 @@
     if (sessionActive && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       try {
         const fn = window.froseApiFetch || fetch;
-        const res = await fn('/api/v1/menu', {
-          headers: { 'X-FROSE-CSRF': '1' },
-          credentials: 'same-origin',
-        });
+        const [res, catRes] = await Promise.all([
+          fn('/api/v1/menu', {
+            headers: { 'X-FROSE-CSRF': '1' },
+            credentials: 'same-origin',
+          }),
+          fn('/api/v1/menu/categories', {
+            headers: { 'X-FROSE-CSRF': '1' },
+            credentials: 'same-origin',
+          }).catch(() => null),
+        ]);
+
+        if (catRes && catRes.ok) {
+          try {
+            const catData = await catRes.json();
+            if (Array.isArray(catData.categories)) {
+              categoryRecords = catData.categories;
+              cats = categoryRecords.map((c) => c.name).filter(Boolean);
+              if (store) {
+                await store.setMeta('categories', { vendor_id: vKey, value: cats, records: categoryRecords });
+              }
+            }
+          } catch (_) {}
+        }
+
         if (res && res.ok) {
           const data = await res.json();
           if (Array.isArray(data.items)) {
@@ -340,7 +361,7 @@
             if (cats.length === 0 && dishCats.length > 0) {
               cats = dishCats;
               if (store) {
-                await store.setMeta('categories', { vendor_id: vKey, value: cats });
+                await store.setMeta('categories', { vendor_id: vKey, value: cats, records: categoryRecords });
               }
             }
             customCategories = cats;
@@ -1625,24 +1646,79 @@
   };
 
   // Section & Dish Modal Handlers (shared with Menu Tab)
+  async function syncCategoriesToIdb() {
+    if (window.FroseIdbStore) {
+      try {
+        await window.FroseIdbStore.setMeta('categories', {
+          vendor_id: getVendorKey(),
+          value: customCategories,
+          records: categoryRecords,
+        });
+      } catch (_) {}
+    }
+  }
+
+  function findCategoryRecord(catName) {
+    const target = String(catName || '').trim().toLowerCase();
+    return categoryRecords.find((c) => String(c.name || '').trim().toLowerCase() === target) || null;
+  }
+
   window.openAddSectionModal = function () {
     const inp = document.getElementById('input-new-section-name');
     if (inp) inp.value = '';
+    const errEl = document.getElementById('add-section-error');
+    if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
     window.openModal('modal-add-section');
   };
 
   window.submitAddSection = async function (e) {
     e.preventDefault();
-    const name = document.getElementById('input-new-section-name')?.value.trim();
+    const inp = document.getElementById('input-new-section-name');
+    const errEl = document.getElementById('add-section-error');
+    const name = inp ? inp.value.trim() : '';
     if (!name) return;
-    if (!customCategories.some((c) => c.toLowerCase() === name.toLowerCase())) {
-      customCategories.push(name);
-      if (window.FroseIdbStore) {
-        try {
-          await window.FroseIdbStore.setMeta('categories', { vendor_id: getVendorKey(), value: customCategories });
-        } catch (_) {}
+    if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
+
+    if (customCategories.some((c) => c.toLowerCase() === name.toLowerCase())) {
+      if (errEl) {
+        errEl.textContent = `Category "${name}" already exists.`;
+        errEl.style.display = 'block';
+      } else {
+        notify(`Category "${name}" already exists`, 'danger');
       }
+      return;
     }
+
+    const sessionActive = localStorage.getItem('frose_session_active');
+    if (sessionActive && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      try {
+        const fn = window.froseApiFetch || fetch;
+        const res = await fn('/api/v1/menu/categories', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ name }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = data.message || `Failed to create category (${res.status})`;
+          if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+          else notify(msg, 'danger');
+          return;
+        }
+        if (data.category) {
+          categoryRecords.push(data.category);
+          customCategories = categoryRecords.map((c) => c.name);
+        }
+      } catch (_) {
+        notify('Network error creating category', 'danger');
+        return;
+      }
+    } else {
+      customCategories.push(name);
+    }
+
+    await syncCategoriesToIdb();
     window.closeModal('modal-add-section');
     renderCategoryChips();
     window.selectCategory(name.toLowerCase().replace(/\s+/g, '-'));
@@ -1650,6 +1726,235 @@
       window.FroseMenuPanel.render();
     }
     notify(`Category "${name}" added`, 'success');
+  };
+
+  window.openEditCategoryModal = function (catName) {
+    const rec = findCategoryRecord(catName);
+    const idEl = document.getElementById('edit-category-id');
+    const oldEl = document.getElementById('edit-category-old-name');
+    const nameEl = document.getElementById('input-edit-category-name');
+    const errEl = document.getElementById('edit-category-error');
+    if (idEl) idEl.value = rec ? rec.id : '';
+    if (oldEl) oldEl.value = catName || '';
+    if (nameEl) nameEl.value = catName || '';
+    if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
+    window.openModal('modal-edit-category');
+  };
+
+  window.submitEditCategory = async function (e) {
+    e.preventDefault();
+    const catId = document.getElementById('edit-category-id')?.value || '';
+    const oldName = document.getElementById('edit-category-old-name')?.value || '';
+    const newName = document.getElementById('input-edit-category-name')?.value.trim() || '';
+    const errEl = document.getElementById('edit-category-error');
+    if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
+
+    if (!newName) {
+      if (errEl) { errEl.textContent = 'Category name is required.'; errEl.style.display = 'block'; }
+      return;
+    }
+
+    if (
+      newName.toLowerCase() !== oldName.toLowerCase() &&
+      customCategories.some((c) => c.toLowerCase() === newName.toLowerCase())
+    ) {
+      if (errEl) { errEl.textContent = `Category "${newName}" already exists.`; errEl.style.display = 'block'; }
+      return;
+    }
+
+    const sessionActive = localStorage.getItem('frose_session_active');
+    if (sessionActive && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      try {
+        const fn = window.froseApiFetch || fetch;
+        let targetId = catId;
+        if (!targetId) {
+          // Ensure category exists on server if it was created from an item
+          const createRes = await fn('/api/v1/menu/categories', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ name: oldName }),
+          });
+          if (createRes.ok) {
+            const cData = await createRes.json().catch(() => ({}));
+            if (cData.category?.id) targetId = cData.category.id;
+          }
+        }
+        if (!targetId) {
+          if (errEl) { errEl.textContent = 'Category record not found on server.'; errEl.style.display = 'block'; }
+          return;
+        }
+        const res = await fn('/api/v1/menu/categories/' + encodeURIComponent(targetId), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ name: newName }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = data.message || `Rename failed (${res.status})`;
+          if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+          return;
+        }
+        const idx = categoryRecords.findIndex((c) => c.id === targetId);
+        if (idx >= 0 && data.category) {
+          categoryRecords[idx] = data.category;
+        } else if (data.category) {
+          categoryRecords.push(data.category);
+        }
+        customCategories = categoryRecords.map((c) => c.name);
+      } catch (_) {
+        if (errEl) { errEl.textContent = 'Network error renaming category.'; errEl.style.display = 'block'; }
+        return;
+      }
+    } else {
+      customCategories = customCategories.map((c) => (c.toLowerCase() === oldName.toLowerCase() ? newName : c));
+    }
+
+    // Propagate rename to local menuCatalog and IndexedDB immediately
+    menuCatalog.forEach((item) => {
+      if ((item.category || '').toLowerCase() === oldName.toLowerCase()) {
+        item.category = newName;
+      }
+    });
+    if (window.FroseIdbStore) {
+      try {
+        await window.FroseIdbStore.putMenuItems(
+          getVendorKey(),
+          menuCatalog.map((d) => ({ ...d, pricePaise: Number(d.pricePaise) })),
+        );
+      } catch (_) {}
+    }
+    await syncCategoriesToIdb();
+
+    const oldSlug = oldName.toLowerCase().replace(/\s+/g, '-');
+    if (activeCategory === oldSlug) {
+      activeCategory = newName.toLowerCase().replace(/\s+/g, '-');
+    }
+
+    window.closeModal('modal-edit-category');
+    renderCategoryChips();
+    renderDishesGrid();
+    if (window.FroseMenuPanel && typeof window.FroseMenuPanel.render === 'function') {
+      window.FroseMenuPanel.render();
+    }
+    notify(`Category renamed to "${newName}"`, 'success');
+  };
+
+  window.openDeleteCategoryModal = function (catName) {
+    const rec = findCategoryRecord(catName);
+    const idEl = document.getElementById('delete-category-id');
+    const nameEl = document.getElementById('delete-category-name');
+    const impactEl = document.getElementById('delete-category-impact');
+    const reassignWrap = document.getElementById('delete-category-reassign-wrap');
+    const reassignSelect = document.getElementById('select-delete-category-reassign');
+
+    if (idEl) idEl.value = rec ? rec.id : '';
+    if (nameEl) nameEl.value = catName || '';
+
+    const linkedCount = menuCatalog.filter(
+      (d) => (d.category || '').toLowerCase() === String(catName || '').toLowerCase(),
+    ).length;
+
+    if (impactEl) {
+      impactEl.textContent =
+        linkedCount > 0
+          ? `"${catName}" has ${linkedCount} dish${linkedCount === 1 ? '' : 'es'}. Choose where to move them before deleting this category:`
+          : `Delete category "${catName}"? No dishes are currently assigned to it.`;
+    }
+
+    if (reassignWrap && reassignSelect && window.FroseSafeDom) {
+      const { el, clear } = window.FroseSafeDom;
+      clear(reassignSelect);
+      if (linkedCount > 0) {
+        reassignWrap.style.display = 'block';
+        const alternatives = getMergedCategories().filter(
+          (c) => c.toLowerCase() !== String(catName || '').toLowerCase(),
+        );
+        if (!alternatives.some((c) => c.toLowerCase() === 'general') && String(catName || '').toLowerCase() !== 'general') {
+          alternatives.unshift('General');
+        }
+        if (alternatives.length === 0) alternatives.push('Uncategorized');
+        alternatives.forEach((alt) => {
+          reassignSelect.appendChild(el('option', { value: alt }, alt));
+        });
+      } else {
+        reassignWrap.style.display = 'none';
+      }
+    }
+
+    window.openModal('modal-delete-category');
+  };
+
+  window.confirmDeleteCategory = async function () {
+    const catId = document.getElementById('delete-category-id')?.value || '';
+    const catName = document.getElementById('delete-category-name')?.value || '';
+    const reassignTo = document.getElementById('select-delete-category-reassign')?.value || 'General';
+    if (!catName) return;
+
+    let finalReassignTo = reassignTo;
+    const sessionActive = localStorage.getItem('frose_session_active');
+    if (sessionActive && (typeof navigator === 'undefined' || navigator.onLine !== false) && catId) {
+      try {
+        const fn = window.froseApiFetch || fetch;
+        const url = `/api/v1/menu/categories/${encodeURIComponent(catId)}?reassignTo=${encodeURIComponent(reassignTo)}`;
+        const res = await fn(url, {
+          method: 'DELETE',
+          headers: { 'X-FROSE-CSRF': '1' },
+          credentials: 'same-origin',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          notify(data.message || 'Failed to delete category', 'danger');
+          return;
+        }
+        if (data.reassignedTo) finalReassignTo = data.reassignedTo;
+        categoryRecords = categoryRecords.filter((c) => c.id !== catId);
+        customCategories = categoryRecords.map((c) => c.name);
+        if (data.reassignedCount > 0 && !customCategories.some((c) => c.toLowerCase() === finalReassignTo.toLowerCase())) {
+          customCategories.push(finalReassignTo);
+        }
+      } catch (_) {
+        notify('Network error deleting category', 'danger');
+        return;
+      }
+    } else {
+      customCategories = customCategories.filter((c) => c.toLowerCase() !== catName.toLowerCase());
+    }
+
+    let reassignedCount = 0;
+    menuCatalog.forEach((item) => {
+      if ((item.category || '').toLowerCase() === catName.toLowerCase()) {
+        item.category = finalReassignTo;
+        reassignedCount++;
+      }
+    });
+    if (reassignedCount > 0 && !customCategories.some((c) => c.toLowerCase() === finalReassignTo.toLowerCase())) {
+      customCategories.push(finalReassignTo);
+    }
+
+    if (window.FroseIdbStore) {
+      try {
+        await window.FroseIdbStore.putMenuItems(
+          getVendorKey(),
+          menuCatalog.map((d) => ({ ...d, pricePaise: Number(d.pricePaise) })),
+        );
+      } catch (_) {}
+    }
+    await syncCategoriesToIdb();
+
+    const deletedSlug = catName.toLowerCase().replace(/\s+/g, '-');
+    if (activeCategory === deletedSlug) {
+      activeCategory = 'all';
+    }
+
+    window.closeModal('modal-delete-category');
+    renderCategoryChips();
+    renderDishesGrid();
+    if (window.FroseMenuPanel && typeof window.FroseMenuPanel.render === 'function') {
+      window.FroseMenuPanel.render();
+    }
+    notify(`Category "${catName}" deleted`, 'success');
   };
 
   window.setDishVegFlag = function (val) {
@@ -2339,6 +2644,9 @@
     openAddDishModal: (dish) => window.openAddDishModal(dish),
     deleteDishById: (id) => window.deleteDishById(id),
     openAddSectionModal: () => window.openAddSectionModal(),
+    openEditCategoryModal: (catName) => window.openEditCategoryModal(catName),
+    openDeleteCategoryModal: (catName) => window.openDeleteCategoryModal(catName),
+    getCategoryRecords: () => categoryRecords,
     openReceiptModal: (ord) => window.openReceiptModal(ord),
     openVoidOrderModal: (id, lbl) => window.openVoidOrderModal(id, lbl),
     refreshProfileUI: populateProfileInfo,

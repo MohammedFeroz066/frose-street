@@ -20,6 +20,7 @@
 
       // In-Memory & LocalStorage State (Clean Slate: strictly vendor-defined categories)
       let vendorCategories = [];
+      let vendorCategoryRecords = [];
       let vendorDishes = [];
 
       // History / Popstate controller (delegates to FroseNav when available)
@@ -73,14 +74,34 @@
             const catMeta = await window.FroseIdbStore.getMeta('categories');
             if (catMeta && Array.isArray(catMeta.value) && (!catMeta.vendor_id || catMeta.vendor_id === getVendorKey())) {
               vendorCategories = catMeta.value;
+              vendorCategoryRecords = Array.isArray(catMeta.records) ? catMeta.records : [];
             } else {
               vendorCategories = [];
+              vendorCategoryRecords = [];
             }
           } else {
             vendorCategories = [];
+            vendorCategoryRecords = [];
           }
         } catch (e) {
           vendorCategories = [];
+          vendorCategoryRecords = [];
+        }
+
+        if (localStorage.getItem('frose_session_active') && navigator.onLine !== false) {
+          try {
+            const fn = window.froseApiFetch || fetch;
+            const res = await fn('/api/v1/menu/categories', { credentials: 'same-origin' });
+            if (res && res.ok) {
+              const data = await res.json();
+              if (Array.isArray(data.categories)) {
+                vendorCategoryRecords = data.categories;
+                vendorCategories = vendorCategoryRecords.map(c => c.name);
+                await saveCategories();
+                return;
+              }
+            }
+          } catch (_) {}
         }
         renderCategories();
       }
@@ -91,6 +112,7 @@
             await window.FroseIdbStore.setMeta('categories', {
               vendor_id: getVendorKey(),
               value: vendorCategories,
+              records: vendorCategoryRecords,
             });
           }
         } catch (e) {}
@@ -158,14 +180,56 @@
         const name = input?.value.trim();
         if (!name) return;
 
-        if (!vendorCategories.some(c => c.toLowerCase() === name.toLowerCase())) {
-          vendorCategories.push(name);
-          saveCategories();
+        if (vendorCategories.some(c => c.toLowerCase() === name.toLowerCase())) {
+          notifySetup(`Category "${name}" already exists`, 'danger');
+          return;
         }
+        if (localStorage.getItem('frose_session_active') && navigator.onLine !== false) {
+          try {
+            const fn = window.froseApiFetch || fetch;
+            const res = await fn('/api/v1/menu/categories', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+              credentials: 'same-origin',
+              body: JSON.stringify({ name }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              notifySetup(data.message || 'Failed to add category', 'danger');
+              return;
+            }
+            if (data.category) {
+              vendorCategoryRecords.push(data.category);
+            }
+          } catch (_) {}
+        }
+        vendorCategories.push(name);
+        saveCategories();
         if (input) input.value = '';
       };
 
-      window.deleteCategorySection = function (name) {
+      window.deleteCategorySection = async function (name) {
+        const rec = vendorCategoryRecords.find(c => (c.name || '').toLowerCase() === String(name || '').toLowerCase());
+        if (rec && localStorage.getItem('frose_session_active') && navigator.onLine !== false) {
+          try {
+            const fn = window.froseApiFetch || fetch;
+            const res = await fn('/api/v1/menu/categories/' + encodeURIComponent(rec.id), {
+              method: 'DELETE',
+              headers: { 'X-FROSE-CSRF': '1' },
+              credentials: 'same-origin',
+            });
+            if (res.ok) {
+              const data = await res.json().catch(() => ({}));
+              vendorCategoryRecords = vendorCategoryRecords.filter(c => c.id !== rec.id);
+              if (data.reassignedCount > 0 && data.reassignedTo) {
+                vendorDishes.forEach(d => {
+                  if ((d.category || '').toLowerCase() === name.toLowerCase()) d.category = data.reassignedTo;
+                });
+                renderDishes();
+              }
+            }
+          } catch (_) {}
+        }
         vendorCategories = vendorCategories.filter(c => c !== name);
         saveCategories();
       };

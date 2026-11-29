@@ -72,6 +72,15 @@ export interface MenuVariant {
   pricePaise: number;
 }
 
+export interface MenuCategoriesTable {
+  id: Generated<string>;
+  vendor_id: string;
+  name: string;
+  display_order: number;
+  created_at: Generated<Timestamp>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface MenuItemsTable {
   id: Generated<string>;
   vendor_id: string;
@@ -218,6 +227,7 @@ export interface Database {
   staff: StaffTable;
   devices: DevicesTable;
   biometric_credentials: BiometricCredentialsTable;
+  menu_categories: MenuCategoriesTable;
   menu_items: MenuItemsTable;
   orders: OrdersTable;
   order_items: OrderItemsTable;

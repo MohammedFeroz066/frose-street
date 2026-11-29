@@ -663,16 +663,16 @@
       type: 'password',
       id: 'owner-pin-input',
       class: 'saas-input tabular-nums',
-      style: 'text-align: center; font-size: 20px; font-weight: 900; letter-spacing: 8px;',
+      style: 'text-align: center; font-size: 20px; font-weight: 900; letter-spacing: 6px;',
       inputmode: 'numeric',
-      maxlength: 4,
+      maxlength: 6,
       autocomplete: 'off',
       placeholder: '••••',
-      'aria-label': '4-digit Owner PIN',
+      'aria-label': 'Owner PIN',
     });
 
     function syncDots() {
-      pinValue = String(pinInput.value || '').replace(/\D/g, '').slice(0, 4);
+      pinValue = String(pinInput.value || '').replace(/\D/g, '').slice(0, 6);
       pinInput.value = pinValue;
       var dots = dotsWrap.children;
       for (var i = 0; i < dots.length; i++) {
@@ -703,7 +703,7 @@
               errorEl.style.display = 'none';
               if (k === 'Clear') pinInput.value = '';
               else if (k === 'Del') pinInput.value = pinValue.slice(0, -1);
-              else if (pinValue.length < 4) pinInput.value = pinValue + k;
+              else if (pinValue.length < 6) pinInput.value = pinValue + k;
               syncDots();
             },
           },
@@ -717,8 +717,8 @@
           e.preventDefault();
           if (isSubmitting) return;
           syncDots();
-          if (!/^\d{4}$/.test(pinValue)) {
-            errorEl.textContent = 'Please enter a 4-digit numeric Owner PIN';
+          if (!/^\d{4,6}$/.test(pinValue)) {
+            errorEl.textContent = 'Please enter a 4 to 6 digit numeric Owner PIN';
             errorEl.style.display = 'block';
             return;
           }
@@ -738,7 +738,12 @@
               });
               var setData = await setRes.json().catch(function () { return {}; });
               if (!setRes || !setRes.ok) {
-                errorEl.textContent = setData?.error?.message || setData?.detail || 'Could not save Owner PIN';
+                if (setData && setData.code === 'CURRENT_AUTH_REQUIRED') {
+                  setCachedHasOwnerPin(true);
+                  openOwnerPinGate(actionTitle, onVerified);
+                  return;
+                }
+                errorEl.textContent = setData?.error?.message || setData?.detail || setData?.message || 'Could not save Owner PIN';
                 errorEl.style.display = 'block';
                 return;
               }
@@ -784,7 +789,7 @@
       ),
       dotsWrap,
       errorEl,
-      pinInput,
+      global.FroseSafeDom.wrapPasswordInput ? global.FroseSafeDom.wrapPasswordInput(pinInput, { noun: 'PIN' }) : pinInput,
       keypadGrid,
       submitBtn,
     ]);

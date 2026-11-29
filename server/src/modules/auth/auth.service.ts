@@ -272,11 +272,12 @@ export class AuthService {
    * Sets up 4-digit quick PIN for terminal unlock
    */
   static async setupQuickPin(db: Kysely<Database>, vendorId: string, pin: string) {
-    if (!/^\d{4}$/.test(pin)) {
-      throw AppError.badRequest('Quick PIN must be exactly 4 digits', 'INVALID_PIN_FORMAT');
+    const cleanedPin = String(pin ?? '').trim();
+    if (!/^\d{4,6}$/.test(cleanedPin)) {
+      throw AppError.badRequest('Quick PIN must be 4 to 6 digits', 'INVALID_PIN_FORMAT');
     }
 
-    const pinHash = await hashPin(pin);
+    const pinHash = await hashPin(cleanedPin);
 
     await db
       .updateTable('vendors')
@@ -347,8 +348,9 @@ export class AuthService {
     vendorId: string,
     input: { pin: string; currentPin?: string; accountPassword?: string },
   ): Promise<{ hasOwnerPin: true }> {
-    if (!/^\d{4}$/.test(input.pin)) {
-      throw AppError.badRequest('Owner PIN must be exactly 4 digits', 'INVALID_OWNER_PIN_FORMAT');
+    const cleanedPin = String(input.pin ?? '').trim();
+    if (!/^\d{4,6}$/.test(cleanedPin)) {
+      throw AppError.badRequest('Owner PIN must be 4 to 6 digits', 'INVALID_OWNER_PIN_FORMAT');
     }
 
     const vendor = await db
@@ -382,7 +384,7 @@ export class AuthService {
       }
     }
 
-    const pinHash = hashOwnerPin(input.pin);
+    const pinHash = hashOwnerPin(cleanedPin);
     await db
       .updateTable('vendors')
       .set({ owner_pin_hash: pinHash, updated_at: new Date() })
@@ -430,8 +432,8 @@ export class AuthService {
       throw AppError.forbidden('4-digit Owner PIN is required for this action', 'OWNER_PIN_REQUIRED');
     }
 
-    const cleaned = pin.trim();
-    const matched = /^\d{4}$/.test(cleaned) && verifyOwnerPin(cleaned, vendor.owner_pin_hash);
+    const cleaned = String(pin).trim();
+    const matched = /^\d{4,6}$/.test(cleaned) && verifyOwnerPin(cleaned, vendor.owner_pin_hash);
     if (!matched) {
       const fail = await LoginSecurityService.recordOwnerPinFailureAsync(vendorId, db);
       if (fail.isLocked) {

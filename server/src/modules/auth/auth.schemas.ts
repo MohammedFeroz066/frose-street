@@ -37,27 +37,27 @@ export const LoginSchema = z
 
 export const SetupPinSchema = z
   .object({
-    pin: z.string().min(1, '4-digit PIN is required'),
+    pin: z.string().trim().regex(/^\d{4,6}$/, 'PIN must be 4 to 6 digits'),
   })
   .strict();
 
 export const VerifyPinSchema = z
   .object({
-    pin: z.string().min(1, 'PIN is required'),
+    pin: z.string().trim().regex(/^\d{4,6}$/, 'PIN must be 4 to 6 digits'),
   })
   .strict();
 
 export const OwnerPinSetSchema = z
   .object({
-    pin: z.string().regex(/^\d{4}$/, 'Owner PIN must be exactly 4 digits'),
-    currentPin: z.string().regex(/^\d{4}$/, 'Current Owner PIN must be exactly 4 digits').optional(),
+    pin: z.string().trim().regex(/^\d{4,6}$/, 'Owner PIN must be 4 to 6 digits'),
+    currentPin: z.string().trim().regex(/^\d{4,6}$/, 'Current Owner PIN must be 4 to 6 digits').optional(),
     accountPassword: z.string().min(1, 'Account password cannot be empty').optional(),
   })
   .strict();
 
 export const OwnerPinVerifySchema = z
   .object({
-    pin: z.string().regex(/^\d{4}$/, 'Owner PIN must be exactly 4 digits'),
+    pin: z.string().trim().regex(/^\d{4,6}$/, 'Owner PIN must be 4 to 6 digits'),
   })
   .strict();
 

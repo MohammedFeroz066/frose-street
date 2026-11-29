@@ -423,29 +423,43 @@
       ])
     );
 
-    // 6. Security & Staff PIN + 4-Digit Owner Authorization PIN
+    // 6. Security & Staff PIN + 4-6 Digit Owner Authorization PIN
+    var wrapPwd = window.FroseSafeDom.wrapPasswordInput;
     var pinInput = el('input', {
       type: 'password',
       id: 'sett-staff-pin',
       class: 'saas-input tabular-nums',
-      maxlength: 4,
+      maxlength: 6,
       inputmode: 'numeric',
-      placeholder: '4-digit terminal lock PIN',
+      placeholder: '4-6 digit terminal lock PIN',
     });
 
     var ownerPinInput = el('input', {
       type: 'password',
       id: 'sett-owner-pin',
       class: 'saas-input tabular-nums',
-      maxlength: 4,
+      maxlength: 6,
       inputmode: 'numeric',
-      placeholder: v.hasOwnerPin ? 'New 4-digit Owner PIN' : 'Set 4-digit Owner PIN',
+      placeholder: v.hasOwnerPin ? 'New 4-6 digit Owner PIN' : 'Set 4-6 digit Owner PIN',
+    });
+    var ownerPinConfirmInput = el('input', {
+      type: 'password',
+      id: 'sett-owner-pin-confirm',
+      class: 'saas-input tabular-nums',
+      maxlength: 6,
+      inputmode: 'numeric',
+      placeholder: 'Confirm 4-6 digit Owner PIN',
     });
     var ownerPinAuthInput = el('input', {
       type: 'password',
       id: 'sett-owner-pin-auth',
       class: 'saas-input',
-      placeholder: 'Current 4-digit PIN or Account Password',
+      placeholder: 'Current Owner PIN or Account Password',
+    });
+    var ownerPinErrorEl = el('div', {
+      id: 'sett-owner-pin-error',
+      role: 'alert',
+      style: 'display: none; color: #ef4444; font-size: 12.5px; font-weight: 700;',
     });
 
     stack.appendChild(
@@ -460,70 +474,100 @@
         el('div', { style: 'font-size: 12.5px; color: var(--text-muted);' }, 'Owner Authorization PIN protects editing/deleting expenses and adjusting Net Profit.'),
         v.hasOwnerPin ? el('div', { class: 'saas-field' }, [
           el('label', { class: 'saas-label', for: 'sett-owner-pin-auth' }, 'Current Owner PIN or Account Password *'),
-          ownerPinAuthInput,
+          wrapPwd ? wrapPwd(ownerPinAuthInput, { noun: 'current PIN' }) : ownerPinAuthInput,
         ]) : null,
-        el('div', { style: 'display: grid; grid-template-columns: 1fr auto; gap: 10px;' }, [
-          ownerPinInput,
-          el('button', {
-            type: 'button',
-            id: 'btn-save-owner-pin',
-            class: 'saas-btn saas-btn-primary',
-            on: {
-              click: async function () {
-                var pin = (ownerPinInput.value || '').trim();
-                if (!/^\d{4}$/.test(pin)) {
-                  toast('Enter a 4-digit numeric Owner PIN', 'warning');
+        el('div', { class: 'saas-field' }, [
+          el('label', { class: 'saas-label', for: 'sett-owner-pin' }, v.hasOwnerPin ? 'New Owner PIN (4-6 digits) *' : 'Create Owner PIN (4-6 digits) *'),
+          wrapPwd ? wrapPwd(ownerPinInput, { noun: 'PIN' }) : ownerPinInput,
+        ]),
+        el('div', { class: 'saas-field' }, [
+          el('label', { class: 'saas-label', for: 'sett-owner-pin-confirm' }, 'Confirm Owner PIN *'),
+          wrapPwd ? wrapPwd(ownerPinConfirmInput, { noun: 'confirm PIN' }) : ownerPinConfirmInput,
+        ]),
+        ownerPinErrorEl,
+        el('button', {
+          type: 'button',
+          id: 'btn-save-owner-pin',
+          class: 'saas-btn saas-btn-primary',
+          on: {
+            click: async function () {
+              ownerPinErrorEl.style.display = 'none';
+              ownerPinErrorEl.textContent = '';
+              var pin = String(ownerPinInput.value || '').trim();
+              var confirmPin = String(ownerPinConfirmInput.value || '').trim();
+              if (!/^\d{4,6}$/.test(pin)) {
+                ownerPinErrorEl.textContent = 'Enter a 4 to 6 digit numeric Owner PIN.';
+                ownerPinErrorEl.style.display = 'block';
+                toast('Enter a 4 to 6 digit numeric Owner PIN', 'warning');
+                return;
+              }
+              if (pin !== confirmPin) {
+                ownerPinErrorEl.textContent = 'New PIN and Confirm PIN do not match.';
+                ownerPinErrorEl.style.display = 'block';
+                toast('PINs do not match', 'warning');
+                return;
+              }
+              var payload = { pin: pin };
+              if (v.hasOwnerPin) {
+                var authVal = String(ownerPinAuthInput.value || '').trim();
+                if (!authVal) {
+                  ownerPinErrorEl.textContent = 'Enter your current Owner PIN or account password.';
+                  ownerPinErrorEl.style.display = 'block';
+                  toast('Enter current Owner PIN or account password', 'warning');
                   return;
                 }
-                var payload = { pin: pin };
-                if (v.hasOwnerPin) {
-                  var authVal = (ownerPinAuthInput.value || '').trim();
-                  if (!authVal) {
-                    toast('Enter current Owner PIN or account password', 'warning');
-                    return;
-                  }
-                  if (/^\d{4}$/.test(authVal)) payload.currentPin = authVal;
-                  else payload.accountPassword = authVal;
-                }
-                try {
-                  var fn = window.froseApiFetch || fetch;
-                  var res = await fn('/api/v1/auth/owner-pin', {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
-                    body: JSON.stringify(payload),
-                  });
-                  var data = await res.json().catch(function () { return {}; });
-                  if (res && res.ok) {
+                if (/^\d{4,6}$/.test(authVal)) payload.currentPin = authVal;
+                else payload.accountPassword = authVal;
+              }
+              try {
+                var fn = window.froseApiFetch || fetch;
+                var res = await fn('/api/v1/auth/owner-pin', {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                  headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+                  body: JSON.stringify(payload),
+                });
+                var data = await res.json().catch(function () { return {}; });
+                if (res && res.ok) {
+                  currentVendor = Object.assign({}, currentVendor || {}, { hasOwnerPin: true });
+                  localStorage.setItem('frose_current_vendor', JSON.stringify(currentVendor));
+                  ownerPinInput.value = '';
+                  ownerPinConfirmInput.value = '';
+                  ownerPinAuthInput.value = '';
+                  toast('Owner PIN saved', 'success');
+                  renderSettingsHub();
+                } else {
+                  if (data && data.code === 'CURRENT_AUTH_REQUIRED') {
                     currentVendor = Object.assign({}, currentVendor || {}, { hasOwnerPin: true });
                     localStorage.setItem('frose_current_vendor', JSON.stringify(currentVendor));
-                    ownerPinInput.value = '';
-                    ownerPinAuthInput.value = '';
-                    toast('4-digit Owner PIN saved', 'success');
                     renderSettingsHub();
-                  } else {
-                    toast(data?.error?.message || data?.detail || 'Could not update Owner PIN', 'danger');
                   }
-                } catch (_) {
-                  toast('Network error updating Owner PIN', 'danger');
+                  var errMsg = data?.error?.message || data?.detail || data?.message || 'Could not update Owner PIN';
+                  ownerPinErrorEl.textContent = errMsg;
+                  ownerPinErrorEl.style.display = 'block';
+                  toast(errMsg, 'danger');
                 }
-              },
+              } catch (_) {
+                ownerPinErrorEl.textContent = 'Network error updating Owner PIN';
+                ownerPinErrorEl.style.display = 'block';
+                toast('Network error updating Owner PIN', 'danger');
+              }
             },
-          }, v.hasOwnerPin ? 'Change Owner PIN' : 'Set Owner PIN'),
-        ]),
+          },
+        }, v.hasOwnerPin ? 'Change Owner PIN' : 'Set Owner PIN'),
         el('div', { style: 'padding-top: 8px; border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 8px;' }, [
           el('label', { class: 'saas-label', for: 'sett-staff-pin' }, 'Offline Terminal Quick PIN'),
-          el('div', { style: 'display: grid; grid-template-columns: 1fr auto; gap: 10px;' }, [
-            pinInput,
+          el('div', { style: 'display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center;' }, [
+            wrapPwd ? wrapPwd(pinInput, { noun: 'Quick PIN' }) : pinInput,
             el('button', {
               type: 'button',
               id: 'btn-save-staff-pin',
               class: 'saas-btn saas-btn-slate',
               on: {
                 click: async function () {
-                  var pin = (pinInput.value || '').trim();
-                  if (!/^\d{4}$/.test(pin)) {
-                    toast('Enter a 4-digit numeric PIN', 'warning');
+                  var pin = String(pinInput.value || '').trim();
+                  if (!/^\d{4,6}$/.test(pin)) {
+                    toast('Enter a 4 to 6 digit numeric PIN', 'warning');
                     return;
                   }
                   try {
@@ -538,7 +582,8 @@
                       pinInput.value = '';
                       toast('Terminal PIN updated', 'success');
                     } else {
-                      toast('Could not update PIN', 'danger');
+                      var errD = await res.json().catch(function () { return {}; });
+                      toast(errD?.error?.message || errD?.detail || errD?.message || 'Could not update PIN', 'danger');
                     }
                   } catch (_) {
                     toast('Network error updating PIN', 'danger');
@@ -548,7 +593,7 @@
             }, 'Update PIN'),
           ]),
         ]),
-      ])
+      ].filter(Boolean))
     );
 
     // 6. Subscription & Plan Status

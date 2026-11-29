@@ -106,6 +106,20 @@
   const quickPinInput = document.getElementById('quick-pin');
   const passwordInput = document.getElementById('account-password');
 
+  function bindRegEyeToggle(btnId, inputEl, noun) {
+    const btn = document.getElementById(btnId);
+    if (!btn || !inputEl) return;
+    btn.addEventListener('click', () => {
+      const showing = inputEl.type === 'text';
+      inputEl.type = showing ? 'password' : 'text';
+      const nowVisible = !showing;
+      btn.setAttribute('aria-label', (nowVisible ? 'Hide ' : 'Show ') + noun);
+      btn.setAttribute('aria-pressed', nowVisible ? 'true' : 'false');
+    });
+  }
+  bindRegEyeToggle('btn-toggle-reg-password', passwordInput, 'password');
+  bindRegEyeToggle('btn-toggle-reg-pin', quickPinInput, 'PIN');
+
   const btnGotoStep2 = document.getElementById('btn-goto-step-2');
   const btnBackToStep1 = document.getElementById('btn-back-to-step-1');
   const btnGotoStep3 = document.getElementById('btn-goto-step-3');

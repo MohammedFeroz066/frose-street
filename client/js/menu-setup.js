@@ -175,7 +175,7 @@
         }
       }
 
-      window.addCategorySection = function () {
+      window.addCategorySection = async function () {
         const input = document.getElementById('input-category-name');
         const name = input?.value.trim();
         if (!name) return;

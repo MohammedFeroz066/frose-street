@@ -112,6 +112,8 @@ describe('Phase 3 Acceptance: Database Schema & Migrations', () => {
         '020_admin_audit_and_suspended',
         '021_vendor_upi_and_galla_counted',
         '022_reports_pin_and_item_fulfillment',
+        '023_menu_categories',
+        '024_vendor_upi_ids',
       ]);
     });
   });

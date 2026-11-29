@@ -367,13 +367,13 @@ describe('Phase 5 Acceptance: Authentication (Phone, Password, Biometrics & PIN)
       });
     });
 
-    it('rejects PIN format not exactly 4 digits', async () => {
+    it('rejects PIN format outside 4 to 6 digits', async () => {
       const mockDb: any = {};
       await expect(AuthService.setupQuickPin(mockDb, 'v-1', '123')).rejects.toMatchObject({
         statusCode: 400,
         code: 'INVALID_PIN_FORMAT',
       });
-      await expect(AuthService.setupQuickPin(mockDb, 'v-1', '12345')).rejects.toMatchObject({
+      await expect(AuthService.setupQuickPin(mockDb, 'v-1', '1234567')).rejects.toMatchObject({
         statusCode: 400,
         code: 'INVALID_PIN_FORMAT',
       });

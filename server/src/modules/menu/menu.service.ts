@@ -406,28 +406,23 @@ export class MenuService {
     const name = rawName.trim().slice(0, 80);
     if (!name) return null;
 
-    const existing = await db
+    const allCats = await db
       .selectFrom('menu_categories')
       .selectAll()
       .where('vendor_id', '=', vendorId)
-      .where(sql<boolean>`LOWER(name) = LOWER(${name})`)
-      .executeTakeFirst();
+      .execute();
 
+    const existing = allCats.find((c) => String(c.name || '').trim().toLowerCase() === name.toLowerCase());
     if (existing) return existing;
 
-    const highest = await db
-      .selectFrom('menu_categories')
-      .select('display_order')
-      .where('vendor_id', '=', vendorId)
-      .orderBy('display_order', 'desc')
-      .executeTakeFirst();
+    const maxOrder = allCats.reduce((max, c) => Math.max(max, Number(c.display_order ?? 0)), -1);
 
     return db
       .insertInto('menu_categories')
       .values({
         vendor_id: vendorId,
         name,
-        display_order: (highest?.display_order ?? -1) + 1,
+        display_order: maxOrder + 1,
       })
       .returningAll()
       .executeTakeFirstOrThrow();

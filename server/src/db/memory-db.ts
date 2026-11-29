@@ -3,6 +3,7 @@ import type { Database } from './types.js';
 
 export const memoryVendors = new Map<string, any>();
 export const memoryStaff = new Map<string, any>();
+export const memoryMenuCategories = new Map<string, any>();
 export const memoryMenuItems = new Map<string, any>();
 export const memoryOrders = new Map<string, any>();
 export const memoryOrderItems = new Map<string, any>();
@@ -87,6 +88,8 @@ export function createMemoryDb(): Kysely<Database> {
         return memoryVendors;
       case 'staff':
         return memoryStaff;
+      case 'menu_categories':
+        return memoryMenuCategories;
       case 'menu_items':
         return memoryMenuItems;
       case 'orders':

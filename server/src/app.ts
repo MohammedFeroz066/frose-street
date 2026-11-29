@@ -112,7 +112,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const STATIC_ASSET_REGEX = /\.(?:html|js|mjs|css|webp|png|jpe?g|svg|gif|ico|woff2?|ttf|eot|json|webmanifest)$/i;
   const HTML_PORTAL_PATHS = new Set(['/', '/billing', '/packaging', '/kitchen', '/register', '/menu-setup', '/admin', '/login']);
   await app.register(rateLimit, {
-    max: options.rateLimitMax ?? 100,
+    max: options.rateLimitMax ?? (config.NODE_ENV === 'test' ? 1000 : 100),
     timeWindow: '1 minute',
     allowList: (req) => {
       const urlPath = (req.url || '/').split('?')[0] || '/';

@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 
 const ROOT = process.cwd();
 const PROOF_DIR = path.join(ROOT, '_e2e_proof_screenshots');
+const PROD_PROOF_DIR = path.join(ROOT, '_prod_readiness_screenshots');
 
 const MOBILE_VIEWPORTS = [
   { name: '360x800', width: 360, height: 800 },
@@ -524,8 +525,322 @@ async function runAuthNavLifecycleGate(browser, baseUrl, failures) {
   }
 }
 
+async function runRealDbGate10(browser, baseUrl, failures) {
+  const isHomeUrl = (urlStr) => {
+    try {
+      const p = new URL(urlStr).pathname;
+      return p === '/' || p === '/index' || p === '/index.html';
+    } catch {
+      return false;
+    }
+  };
+  const isLoginUrl = (urlStr) => {
+    try {
+      return new URL(urlStr).pathname.includes('/login');
+    } catch {
+      return false;
+    }
+  };
+  const vp = { name: '390x844', width: 390, height: 844 };
+  const tag = `Gate 10 RealDB [${vp.name}]`;
+  const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  const errors = [];
+  const csp = [];
+  let allowExpected401 = false;
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      const txt = msg.text();
+      if (allowExpected401 && txt.includes('401 (Unauthorized)')) return;
+      errors.push(`Console: ${txt}`);
+    }
+  });
+  page.on('pageerror', (err) => errors.push(`PageError: ${String(err)}`));
+  page.on('securitypolicyviolation', (e) => csp.push(`CSP: ${e.violatedDirective || e.type}`));
+  const unexpected5xx = [];
+  page.on('response', (res) => {
+    if (res.status() >= 500) {
+      unexpected5xx.push(`${res.status()} ${res.url()}`);
+    }
+  });
+
+  try {
+    // Register a fresh isolated vendor against REAL PostgreSQL (zero mocked APIs)
+    const uniquePhone = '98' + String(Date.now()).slice(-8);
+    const password = 'Gate10Pass@2026';
+    await page.goto(`${baseUrl}/login.html`, { waitUntil: 'domcontentloaded' });
+    const regResult = await page.evaluate(
+      async ({ phone, pwd }) => {
+        const res = await fetch('/api/v1/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            phone,
+            password: pwd,
+            businessName: 'Gate10 RealDB Stall',
+            ownerName: 'Gate10 Owner',
+            city: 'Hyderabad',
+            edition: 'cloud',
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && body.vendor) {
+          localStorage.setItem('frose_session_active', '1');
+          localStorage.setItem('frose_current_vendor', JSON.stringify(body.vendor));
+        }
+        return { ok: res.ok, status: res.status, body };
+      },
+      { phone: uniquePhone, pwd: password },
+    );
+
+    if (!regResult.ok) {
+      failures.push(`[Gate 10 Setup] ${tag}: Failed to register test vendor (${regResult.status})`);
+      return;
+    }
+
+    // 10A: Category CRUD (Create -> Rename -> Reload -> Delete -> Reload)
+    await page.goto(`${baseUrl}/billing.html`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#btn-rail-add-category', { timeout: 10000 });
+    await page.locator('#btn-rail-add-category').click();
+    await page.fill('#input-new-section-name', 'Gate10 Momos');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/menu/categories') && r.request().method() === 'POST'),
+      page.locator('#modal-add-section button[type="submit"]').click(),
+    ]);
+    await page.waitForSelector('#pos-category-sidebar [data-category="gate10-momos"]', { timeout: 6000 });
+
+    // Switch to Menu tab & rename category
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="menu"]').click();
+    await page.waitForSelector('#menu-category-manage-list', { timeout: 6000 });
+    await page.screenshot({ path: path.join(PROD_PROOF_DIR, 'gate10-1-category-manage.png') });
+    await page.locator('.btn-edit-category[data-edit-category="Gate10 Momos"]').click();
+    await page.fill('#input-edit-category-name', 'Gate10 Tandoori');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/menu/categories/') && r.request().method() === 'PUT'),
+      page.locator('#btn-submit-edit-category').click(),
+    ]);
+    await page.waitForSelector('[data-category-row="Gate10 Tandoori"]', { timeout: 6000 });
+
+    // Hard reload and verify renamed category persists from PostgreSQL
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#pos-category-sidebar [data-category="gate10-tandoori"]', { timeout: 10000 });
+
+    // Delete renamed category and verify persistence after reload
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="menu"]').click();
+    await page.waitForSelector('.btn-delete-category[data-delete-category="Gate10 Tandoori"]', { timeout: 6000 });
+    await page.locator('.btn-delete-category[data-delete-category="Gate10 Tandoori"]').click();
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/menu/categories/') && r.request().method() === 'DELETE'),
+      page.locator('#btn-confirm-delete-category').click(),
+    ]);
+    await page.waitForSelector('#modal-delete-category.active', { state: 'detached', timeout: 5000 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#pos-category-sidebar', { timeout: 10000 });
+    const deletedStillPresent = await page.locator('#pos-category-sidebar [data-category="gate10-tandoori"]').count();
+    if (deletedStillPresent > 0) {
+      failures.push(`[Gate 10A] ${tag}: Deleted category still appeared after reload`);
+    }
+
+    // 10B: UPI ID Real DB Persistence + Billing UPI Checkout Reflection
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]').click();
+    await page.waitForSelector('#sett-upi-id', { timeout: 8000 });
+    await page.fill('#sett-upi-id', 'gate10stall@okaxis');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/upi-ids') && r.request().method() === 'POST'),
+      page.locator('#btn-save-upi-settings').click(),
+    ]);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]', { timeout: 10000 });
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]').click();
+    await page.waitForSelector('#sett-upi-id', { timeout: 8000 });
+    const persistedUpi = await page.locator('#sett-upi-id').inputValue();
+    if (persistedUpi !== 'gate10stall@okaxis') {
+      failures.push(`[Gate 10B] ${tag}: Expected persisted UPI "gate10stall@okaxis" after reload, got "${persistedUpi}"`);
+    }
+    await page.screenshot({ path: path.join(PROD_PROOF_DIR, 'gate10-2-upi-settings.png') });
+
+    // 10C: PIN Set/Change + Eye Toggle Real DB
+    const ownerPinField = page.locator('#sett-owner-pin');
+    const eyeBtn = ownerPinField.locator('..').locator('.btn-toggle-pin-eye');
+    await eyeBtn.click();
+    const typeAfterOpen = await ownerPinField.getAttribute('type');
+    if (typeAfterOpen !== 'text') {
+      failures.push(`[Gate 10C Eye] ${tag}: Expected type="text" after eye click, got "${typeAfterOpen}"`);
+    }
+    await page.screenshot({ path: path.join(PROD_PROOF_DIR, 'gate10-3-pin-eye-toggle.png') });
+    await eyeBtn.click();
+    const typeAfterClose = await ownerPinField.getAttribute('type');
+    if (typeAfterClose !== 'password') {
+      failures.push(`[Gate 10C Eye] ${tag}: Expected type="password" after 2nd eye click, got "${typeAfterClose}"`);
+    }
+
+    // Set initial leading-zero PIN "0482"
+    await ownerPinField.fill('0482');
+    await page.fill('#sett-owner-pin-confirm', '0482');
+    const [pinSetRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/owner-pin') && r.request().method() === 'POST'),
+      page.locator('#btn-save-owner-pin').click(),
+    ]);
+    if (!pinSetRes.ok()) {
+      const errBody = await pinSetRes.text().catch(() => '');
+      throw new Error(`[Gate 10C Set] ${tag}: POST /api/v1/auth/owner-pin returned ${pinSetRes.status()}: ${errBody}`);
+    }
+    await page.waitForSelector('#sett-owner-pin-auth', { timeout: 8000 });
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/me')),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ]);
+    await page.waitForSelector('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]', { timeout: 8000 });
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]').click();
+    await page.waitForSelector('#sett-owner-pin-auth', { timeout: 8000 });
+
+    // Change PIN from "0482" to 6-digit leading-zero "009123"
+    await page.fill('#sett-owner-pin-auth', '0482');
+    await page.fill('#sett-owner-pin', '009123');
+    await page.fill('#sett-owner-pin-confirm', '009123');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/auth/owner-pin') && r.request().method() === 'POST'),
+      page.locator('#btn-save-owner-pin').click(),
+    ]);
+
+    allowExpected401 = true;
+    const pinVerify = await page.evaluate(async () => {
+      const rOld = await fetch('/api/v1/auth/owner-pin/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ pin: '0482' }),
+      });
+      const rNew = await fetch('/api/v1/auth/owner-pin/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ pin: '009123' }),
+      });
+      return { oldStatus: rOld.status, newStatus: rNew.status };
+    });
+    allowExpected401 = false;
+    if (pinVerify.oldStatus !== 401 || pinVerify.newStatus !== 200) {
+      failures.push(`[Gate 10C PIN] ${tag}: Expected old=401 new=200, got old=${pinVerify.oldStatus} new=${pinVerify.newStatus}`);
+    }
+
+    // 10D: Hierarchical Multi-Tab Back Nav (UI Back + Android goBack())
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#btn-billing', { timeout: 8000 });
+    await page.locator('#btn-billing').click();
+    await page.waitForURL((u) => u.pathname.includes('billing'), { timeout: 8000 });
+    await page.waitForSelector('.saas-bottom-nav .saas-nav-tab[data-tab="orders"]', { timeout: 8000 });
+
+    // Switch across 3 sub-tabs: Orders -> Menu -> Settings
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="orders"]').click();
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="menu"]').click();
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]').click();
+
+    // 1st UI Back click -> MUST stay on /billing.html and return to Bill home tab
+    await page.locator('#btn-billing-back').click();
+    await page.waitForTimeout(150);
+    const tabAfter1stUiBack = await page.evaluate(() => document.querySelector('.saas-view-panel.active')?.getAttribute('data-tab-panel'));
+    if (!page.url().includes('billing') || tabAfter1stUiBack !== 'bill') {
+      failures.push(`[Gate 10D UI-Back 1] ${tag}: Expected billing Bill tab, got url=${page.url()} tab=${tabAfter1stUiBack}`);
+    }
+
+    // 2nd UI Back click while on Bill -> MUST exit to /index.html
+    await page.locator('#btn-billing-back').click();
+    await page.waitForURL((u) => isHomeUrl(u.href), { timeout: 8000 });
+
+    // Repeat exact 3-tab flow with Android swipe-back (page.goBack())
+    await page.locator('#btn-billing').click();
+    await page.waitForURL((u) => u.pathname.includes('billing'), { timeout: 8000 });
+    await page.waitForSelector('.saas-bottom-nav .saas-nav-tab[data-tab="orders"]', { timeout: 8000 });
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="orders"]').click();
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="menu"]').click();
+    await page.locator('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]').click();
+
+    await page.goBack();
+    await page.waitForTimeout(150);
+    const tabAfter1stGoBack = await page.evaluate(() => document.querySelector('.saas-view-panel.active')?.getAttribute('data-tab-panel'));
+    if (!page.url().includes('billing') || tabAfter1stGoBack !== 'bill') {
+      failures.push(`[Gate 10D goBack 1] ${tag}: Expected billing Bill tab, got url=${page.url()} tab=${tabAfter1stGoBack}`);
+    }
+
+    await page.goBack();
+    await page.waitForURL((u) => isHomeUrl(u.href), { timeout: 8000 });
+    if (isLoginUrl(page.url())) {
+      failures.push(`[Gate 10D goBack 2] ${tag}: Bounced to login.html`);
+    }
+
+    // 10E: WhatsApp Receipt Share (Pre-rendered PNG Blob + Synchronous navigator.share)
+    await page.locator('#btn-billing').click();
+    await page.waitForURL((u) => u.pathname.includes('billing'), { timeout: 8000 });
+    await page.waitForSelector('#btn-rail-add-category', { timeout: 8000 });
+
+    // Create a dish via real API so we can complete a real bill
+    const dishRes = await page.evaluate(async () => {
+      const r = await fetch('/api/v1/menu', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ name: 'Gate10 Chai', pricePaise: 2000, category: 'Tea', isVeg: true }),
+      });
+      return r.ok;
+    });
+    if (!dishRes) {
+      failures.push(`[Gate 10E Dish] ${tag}: Failed to create real test dish`);
+    }
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-dish-id]', { timeout: 8000 });
+    await page.locator('[data-dish-id] .saas-add-btn').first().click();
+    await page.locator('#pos-floating-cart-pill').click();
+    await page.waitForSelector('#checkout-drawer-modal.active', { timeout: 5000 });
+    await page.locator('#btn-pay-cash').click();
+    await page.waitForSelector('#token-flash-modal.active', { timeout: 8000 });
+    await page.locator('#token-flash-modal [data-click="openLastReceiptModal"]').click();
+    await page.waitForSelector('#receipt-modal.active', { timeout: 6000 });
+
+    // Wait for pre-rendered PNG File
+    await page.waitForFunction(() => {
+      const img = window.__FROSE_WORKSPACE__?.getPreRenderedReceiptImage?.();
+      return Boolean(img && img.blob && img.blob.size > 1000 && img.file && img.file.type === 'image/png');
+    }, { timeout: 6000 });
+
+    await page.screenshot({ path: path.join(PROD_PROOF_DIR, 'gate10-4-whatsapp-receipt.png') });
+
+    await page.evaluate(() => {
+      window.__GATE10_SHARE_CALL__ = null;
+      navigator.canShare = (d) => Boolean(d && Array.isArray(d.files) && d.files.length > 0);
+      navigator.share = (d) => {
+        window.__GATE10_SHARE_CALL__ = {
+          fileCount: d.files.length,
+          fileType: d.files[0]?.type,
+          fileSize: d.files[0]?.size,
+        };
+        return Promise.resolve();
+      };
+    });
+    await page.locator('#btn-share-receipt-image').click();
+    const shareCall = await page.evaluate(() => window.__GATE10_SHARE_CALL__);
+    if (!shareCall || shareCall.fileType !== 'image/png' || !(shareCall.fileSize > 1000)) {
+      failures.push(`[Gate 10E Share] ${tag}: Expected synchronous navigator.share with PNG File >1000B, got ${JSON.stringify(shareCall)}`);
+    }
+
+    if (unexpected5xx.length > 0) {
+      failures.push(`[Gate 10 5xx] ${tag}: ${unexpected5xx.join(' | ')}`);
+    }
+    if (errors.length > 0) {
+      failures.push(`[Gate 10 RuntimeErrors] ${tag}: ${errors.join(' | ')}`);
+    }
+    if (csp.length > 0) {
+      failures.push(`[Gate 10 CSP] ${tag}: ${csp.join(' | ')}`);
+    }
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   fs.mkdirSync(PROOF_DIR, { recursive: true });
+  fs.mkdirSync(PROD_PROOF_DIR, { recursive: true });
   const server = await startLocalServerIfNeeded();
   const { chromium } = resolvePlaywright();
   const executablePath = resolveChromiumExecutable();
@@ -538,6 +853,7 @@ async function main() {
       await runCrossPortalFlow(browser, server.baseUrl, vp, failures);
     }
     await runAuthNavLifecycleGate(browser, server.baseUrl, failures);
+    await runRealDbGate10(browser, server.baseUrl, failures);
   } finally {
     await browser.close();
     await server.stop();
@@ -547,7 +863,7 @@ async function main() {
     console.error(`E2E FLOWS FAILED (${failures.length} issues):\n` + failures.join('\n'));
     process.exit(1);
   }
-  console.log('ALL GATE 8 & GATE 9 E2E BUSINESS FLOWS PASSED WITH 0 FAILURES.');
+  console.log('ALL GATE 8, GATE 9 & GATE 10 (REAL-DB) E2E BUSINESS FLOWS PASSED WITH 0 FAILURES.');
 }
 
 main().catch((err) => {

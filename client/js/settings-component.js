@@ -1138,7 +1138,11 @@
     loadVendorFromStorage();
     await hydrateVendorProfileFromServer();
     syncLegacyIndexUpiDom();
-    await renderSettingsHub();
+    var root = document.getElementById('settings-panel-root');
+    var active = document.activeElement;
+    if (!root || !active || !root.contains(active)) {
+      await renderSettingsHub();
+    }
     if (!window.__FROSE_SETTINGS_PWA_SUBSCRIBED__ && window.FrosePwaUpdater && typeof window.FrosePwaUpdater.subscribe === 'function') {
       window.__FROSE_SETTINGS_PWA_SUBSCRIBED__ = true;
       window.FrosePwaUpdater.subscribe(function (snap) {

@@ -27,6 +27,7 @@ export interface VendorsTable {
   gst_rate_bps?: number;
   stall_address?: string | null;
   upi_id?: string | null;
+  upi_ids_json?: string | null;
   payee_name?: string | null;
   created_at: Generated<Timestamp>;
   updated_at: Generated<Timestamp>;

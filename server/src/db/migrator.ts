@@ -24,6 +24,7 @@ import * as m020 from './migrations/020_admin_audit_and_suspended.js';
 import * as m021 from './migrations/021_vendor_upi_and_galla_counted.js';
 import * as m022 from './migrations/022_reports_pin_and_item_fulfillment.js';
 import * as m023 from './migrations/023_menu_categories.js';
+import * as m024 from './migrations/024_vendor_upi_ids.js';
 
 export const allMigrations: Record<string, Migration> = {
   '001_create_vendors': m001,
@@ -49,6 +50,7 @@ export const allMigrations: Record<string, Migration> = {
   '021_vendor_upi_and_galla_counted': m021,
   '022_reports_pin_and_item_fulfillment': m022,
   '023_menu_categories': m023,
+  '024_vendor_upi_ids': m024,
 };
 
 export class StaticMigrationProvider implements MigrationProvider {

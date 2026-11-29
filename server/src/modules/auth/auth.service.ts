@@ -16,6 +16,55 @@ import {
   lookupBiometricByCredentialId,
 } from '../../db/rls-context.js';
 
+export interface VendorUpiEntry {
+  id: string;
+  upiId: string;
+  label: string | null;
+  isDefault: boolean;
+}
+
+export function parseVendorUpiIds(raw: unknown, fallbackUpiId?: string | null): VendorUpiEntry[] {
+  let list: VendorUpiEntry[] = [];
+  if (raw) {
+    let parsed: unknown = raw;
+    if (typeof raw === 'string') {
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        parsed = [];
+      }
+    }
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (item && typeof item === 'object' && typeof (item as any).upiId === 'string') {
+          const upiId = (item as any).upiId.trim();
+          if (UPI_VPA_REGEX.test(upiId)) {
+            list.push({
+              id: typeof (item as any).id === 'string' && (item as any).id ? (item as any).id : randomUUID(),
+              upiId,
+              label: typeof (item as any).label === 'string' && (item as any).label.trim() ? (item as any).label.trim() : null,
+              isDefault: Boolean((item as any).isDefault),
+            });
+          }
+        }
+      }
+    }
+  }
+  const fb = typeof fallbackUpiId === 'string' ? fallbackUpiId.trim() : '';
+  if (fb && UPI_VPA_REGEX.test(fb)) {
+    const match = list.find((u) => u.upiId.toLowerCase() === fb.toLowerCase());
+    if (match) {
+      list = list.map((u) => ({ ...u, isDefault: u.id === match.id }));
+    } else {
+      list = list.map((u) => ({ ...u, isDefault: false }));
+      list.unshift({ id: randomUUID(), upiId: fb, label: null, isDefault: true });
+    }
+  } else if (list.length > 0 && !list.some((u) => u.isDefault)) {
+    list[0] = { ...list[0], isDefault: true };
+  }
+  return list;
+}
+
 export interface RegisterVendorInput {
   phone: string;
   password?: string;
@@ -614,7 +663,13 @@ export class AuthService {
         );
       }
       updateFields.upi_id = normalizedUpi;
+      const existingList = parseVendorUpiIds(existing.upi_ids_json, existing.upi_id);
       if (normalizedUpi) {
+        const match = existingList.find((u) => u.upiId.toLowerCase() === normalizedUpi.toLowerCase());
+        const nextList = match
+          ? existingList.map((u) => ({ ...u, upiId: u.id === match.id ? normalizedUpi : u.upiId, isDefault: u.id === match.id }))
+          : [{ id: randomUUID(), upiId: normalizedUpi, label: null, isDefault: true }, ...existingList.map((u) => ({ ...u, isDefault: false }))];
+        updateFields.upi_ids_json = JSON.stringify(nextList);
         try {
           PaymentService.setVendorVpa(vendorId, normalizedUpi);
         } catch {
@@ -634,5 +689,204 @@ export class AuthService {
       .executeTakeFirstOrThrow();
 
     return updated;
+  }
+
+  /**
+   * Adds a new UPI ID (or updates an existing matching UPI ID) for a vendor
+   */
+  static async addVendorUpiId(
+    db: Kysely<Database>,
+    vendorId: string,
+    input: { upiId: string; label?: string | null; setDefault?: boolean },
+  ) {
+    const upiId = typeof input.upiId === 'string' ? input.upiId.trim() : '';
+    if (!UPI_VPA_REGEX.test(upiId)) {
+      throw AppError.badRequest(
+        'Invalid UPI ID format. Must be in username@bank format (e.g. stall@okaxis)',
+        'INVALID_UPI_VPA',
+      );
+    }
+
+    const existing = await db
+      .selectFrom('vendors')
+      .selectAll()
+      .where('id', '=', vendorId)
+      .executeTakeFirst();
+
+    if (!existing) {
+      throw AppError.notFound('Vendor profile not found', 'VENDOR_NOT_FOUND');
+    }
+
+    let list = parseVendorUpiIds(existing.upi_ids_json, existing.upi_id);
+    const makeDefault = input.setDefault !== false || list.length === 0;
+    const label = input.label ? input.label.trim().slice(0, 60) : null;
+
+    const existingIdx = list.findIndex((u) => u.upiId.toLowerCase() === upiId.toLowerCase());
+    if (existingIdx >= 0) {
+      const targetId = list[existingIdx].id;
+      list = list.map((u, i) => ({
+        ...u,
+        upiId: i === existingIdx ? upiId : u.upiId,
+        label: i === existingIdx && input.label !== undefined ? label : u.label,
+        isDefault: makeDefault ? u.id === targetId : u.isDefault,
+      }));
+    } else {
+      if (makeDefault) {
+        list = list.map((u) => ({ ...u, isDefault: false }));
+      }
+      list.push({
+        id: randomUUID(),
+        upiId,
+        label,
+        isDefault: makeDefault,
+      });
+    }
+
+    const active = list.find((u) => u.isDefault) || list[0] || null;
+    const updated = await db
+      .updateTable('vendors')
+      .set({
+        upi_id: active ? active.upiId : null,
+        upi_ids_json: JSON.stringify(list),
+        updated_at: new Date(),
+      })
+      .where('id', '=', vendorId)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    if (active) {
+      try {
+        PaymentService.setVendorVpa(vendorId, active.upiId);
+      } catch {}
+    }
+
+    return {
+      vendor: updated,
+      upiId: updated.upi_id ?? null,
+      upiIds: list,
+    };
+  }
+
+  /**
+   * Updates an existing UPI ID entry or sets it as the active/default UPI ID
+   */
+  static async updateVendorUpiId(
+    db: Kysely<Database>,
+    vendorId: string,
+    entryId: string,
+    input: { upiId?: string; label?: string | null; isDefault?: boolean },
+  ) {
+    const existing = await db
+      .selectFrom('vendors')
+      .selectAll()
+      .where('id', '=', vendorId)
+      .executeTakeFirst();
+
+    if (!existing) {
+      throw AppError.notFound('Vendor profile not found', 'VENDOR_NOT_FOUND');
+    }
+
+    let list = parseVendorUpiIds(existing.upi_ids_json, existing.upi_id);
+    const idx = list.findIndex((u) => u.id === entryId);
+    if (idx < 0) {
+      throw AppError.notFound('UPI ID entry not found', 'UPI_NOT_FOUND');
+    }
+
+    let nextUpi = list[idx].upiId;
+    if (input.upiId !== undefined) {
+      nextUpi = input.upiId.trim();
+      if (!UPI_VPA_REGEX.test(nextUpi)) {
+        throw AppError.badRequest(
+          'Invalid UPI ID format. Must be in username@bank format (e.g. stall@okaxis)',
+          'INVALID_UPI_VPA',
+        );
+      }
+    }
+
+    const makeDefault = input.isDefault === true;
+    list = list.map((u, i) => ({
+      ...u,
+      upiId: i === idx ? nextUpi : u.upiId,
+      label: i === idx && input.label !== undefined ? (input.label ? input.label.trim().slice(0, 60) : null) : u.label,
+      isDefault: makeDefault ? i === idx : u.isDefault,
+    }));
+
+    const active = list.find((u) => u.isDefault) || list[0] || null;
+    const updated = await db
+      .updateTable('vendors')
+      .set({
+        upi_id: active ? active.upiId : null,
+        upi_ids_json: JSON.stringify(list),
+        updated_at: new Date(),
+      })
+      .where('id', '=', vendorId)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    if (active) {
+      try {
+        PaymentService.setVendorVpa(vendorId, active.upiId);
+      } catch {}
+    }
+
+    return {
+      vendor: updated,
+      upiId: updated.upi_id ?? null,
+      upiIds: list,
+    };
+  }
+
+  /**
+   * Removes a UPI ID entry and promotes another entry as default if needed
+   */
+  static async removeVendorUpiId(
+    db: Kysely<Database>,
+    vendorId: string,
+    entryId: string,
+  ) {
+    const existing = await db
+      .selectFrom('vendors')
+      .selectAll()
+      .where('id', '=', vendorId)
+      .executeTakeFirst();
+
+    if (!existing) {
+      throw AppError.notFound('Vendor profile not found', 'VENDOR_NOT_FOUND');
+    }
+
+    let list = parseVendorUpiIds(existing.upi_ids_json, existing.upi_id);
+    const idx = list.findIndex((u) => u.id === entryId);
+    if (idx < 0) {
+      throw AppError.notFound('UPI ID entry not found', 'UPI_NOT_FOUND');
+    }
+
+    list = list.filter((u) => u.id !== entryId);
+    if (list.length > 0 && !list.some((u) => u.isDefault)) {
+      list[0] = { ...list[0], isDefault: true };
+    }
+
+    const active = list.find((u) => u.isDefault) || list[0] || null;
+    const updated = await db
+      .updateTable('vendors')
+      .set({
+        upi_id: active ? active.upiId : null,
+        upi_ids_json: JSON.stringify(list),
+        updated_at: new Date(),
+      })
+      .where('id', '=', vendorId)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    if (active) {
+      try {
+        PaymentService.setVendorVpa(vendorId, active.upiId);
+      } catch {}
+    }
+
+    return {
+      vendor: updated,
+      upiId: updated.upi_id ?? null,
+      upiIds: list,
+    };
   }
 }

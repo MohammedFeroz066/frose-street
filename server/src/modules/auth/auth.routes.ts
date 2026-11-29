@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import { AuthService } from './auth.service.js';
+import { AuthService, parseVendorUpiIds } from './auth.service.js';
 import type { StaffRole } from '../../../../shared/types/index.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
 import { getDatabase } from '../../db/database.js';
@@ -18,6 +18,9 @@ import {
   BiometricRegisterSchema,
   BiometricVerifySchema,
   UpdateVendorProfileSchema,
+  AddUpiIdSchema,
+  UpdateUpiIdSchema,
+  UpiIdParamSchema,
   validateSchema,
 } from './auth.schemas.js';
 import { LoginSecurityService } from './login-security.service.js';
@@ -520,6 +523,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       hasQuickPin: !!vendor.quick_pin_hash,
       hasOwnerPin: !!vendor.owner_pin_hash,
       upiId: vendor.upi_id ?? PaymentService.getVendorVpa(vendor.id) ?? null,
+      upiIds: parseVendorUpiIds(vendor.upi_ids_json, vendor.upi_id ?? PaymentService.getVendorVpa(vendor.id) ?? null),
       payeeName: vendor.payee_name ?? null,
       ...formatVendorCompliance(vendor),
       role: request.user!.role,
@@ -553,8 +557,79 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         hasQuickPin: !!updated.quick_pin_hash,
         hasOwnerPin: !!updated.owner_pin_hash,
         upiId: updated.upi_id ?? PaymentService.getVendorVpa(updated.id) ?? null,
+        upiIds: parseVendorUpiIds(updated.upi_ids_json, updated.upi_id ?? PaymentService.getVendorVpa(updated.id) ?? null),
         payeeName: updated.payee_name ?? null,
         ...formatVendorCompliance(updated),
+      },
+    });
+  });
+
+  /**
+   * POST /api/v1/auth/upi-ids
+   * Adds or updates a vendor UPI ID and optionally sets it as active/default
+   */
+  app.post('/upi-ids', { preHandler: [requireAuth, requireRole('owner', 'superadmin')] }, async (request, reply) => {
+    const body = validateSchema(AddUpiIdSchema, request.body);
+    const result = await withTenantContext(request.user!.sub, (db) =>
+      AuthService.addVendorUpiId(db, request.user!.sub, body),
+    );
+    return reply.status(200).send({
+      status: 'success',
+      message: 'UPI ID saved',
+      upiId: result.upiId,
+      upiIds: result.upiIds,
+      vendor: {
+        id: result.vendor.id,
+        upiId: result.upiId,
+        upiIds: result.upiIds,
+        payeeName: result.vendor.payee_name ?? null,
+      },
+    });
+  });
+
+  /**
+   * PATCH /api/v1/auth/upi-ids/:id
+   * Updates an existing UPI ID or sets it as active/default
+   */
+  app.patch('/upi-ids/:id', { preHandler: [requireAuth, requireRole('owner', 'superadmin')] }, async (request, reply) => {
+    const params = validateSchema(UpiIdParamSchema, request.params);
+    const body = validateSchema(UpdateUpiIdSchema, request.body || {});
+    const result = await withTenantContext(request.user!.sub, (db) =>
+      AuthService.updateVendorUpiId(db, request.user!.sub, params.id, body),
+    );
+    return reply.status(200).send({
+      status: 'success',
+      message: 'UPI ID updated',
+      upiId: result.upiId,
+      upiIds: result.upiIds,
+      vendor: {
+        id: result.vendor.id,
+        upiId: result.upiId,
+        upiIds: result.upiIds,
+        payeeName: result.vendor.payee_name ?? null,
+      },
+    });
+  });
+
+  /**
+   * DELETE /api/v1/auth/upi-ids/:id
+   * Removes a vendor UPI ID and promotes another if needed
+   */
+  app.delete('/upi-ids/:id', { preHandler: [requireAuth, requireRole('owner', 'superadmin')] }, async (request, reply) => {
+    const params = validateSchema(UpiIdParamSchema, request.params);
+    const result = await withTenantContext(request.user!.sub, (db) =>
+      AuthService.removeVendorUpiId(db, request.user!.sub, params.id),
+    );
+    return reply.status(200).send({
+      status: 'success',
+      message: 'UPI ID removed',
+      upiId: result.upiId,
+      upiIds: result.upiIds,
+      vendor: {
+        id: result.vendor.id,
+        upiId: result.upiId,
+        upiIds: result.upiIds,
+        payeeName: result.vendor.payee_name ?? null,
       },
     });
   });

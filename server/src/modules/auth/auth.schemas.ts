@@ -80,6 +80,37 @@ export const FSSAI_REGEX = /^\d{14}$/;
 export const UPI_VPA_REGEX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
 export const ALLOWED_GST_RATE_BPS = [0, 500, 1200, 1800] as const;
 
+export const AddUpiIdSchema = z
+  .object({
+    upiId: z
+      .string()
+      .trim()
+      .max(120)
+      .refine((val) => UPI_VPA_REGEX.test(val), {
+        message: 'Invalid UPI ID format. Must be in username@bank format (e.g. stall@okaxis)',
+      }),
+    label: z.string().trim().max(60).nullable().optional(),
+    setDefault: z.boolean().optional(),
+  })
+  .strict();
+
+export const UpdateUpiIdSchema = z
+  .object({
+    upiId: z
+      .string()
+      .trim()
+      .max(120)
+      .refine((val) => UPI_VPA_REGEX.test(val), {
+        message: 'Invalid UPI ID format. Must be in username@bank format (e.g. stall@okaxis)',
+      })
+      .optional(),
+    label: z.string().trim().max(60).nullable().optional(),
+    isDefault: z.boolean().optional(),
+  })
+  .strict();
+
+export const UpiIdParamSchema = z.object({ id: z.string().min(1).max(80) }).strict();
+
 export const UpdateVendorProfileSchema = z
   .object({
     businessName: z.string().trim().min(1).max(100).optional(),

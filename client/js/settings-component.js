@@ -50,6 +50,14 @@
         if (profile && profile.id) {
           currentVendor = Object.assign({}, currentVendor || {}, profile);
           localStorage.setItem('frose_current_vendor', JSON.stringify(currentVendor));
+          if (profile.upiId) {
+            localStorage.setItem('frose_custom_upi_id', profile.upiId);
+          } else {
+            localStorage.removeItem('frose_custom_upi_id');
+          }
+          if (profile.payeeName) {
+            localStorage.setItem('frose_custom_payee_name', profile.payeeName);
+          }
           if (window.FroseIdbStore && typeof window.FroseIdbStore.setMeta === 'function') {
             await window.FroseIdbStore.setMeta('vendor_profile', {
               vendor_id: currentVendor.id,
@@ -201,8 +209,9 @@
       ])
     );
 
-    // 3. UPI Payment QR
-    var effectiveUpiId = (v.upiId || localStorage.getItem('frose_custom_upi_id') || '').trim();
+    // 3. UPI Payment QR & Multi-UPI Manager
+    var upiList = Array.isArray(v.upiIds) ? v.upiIds : [];
+    var effectiveUpiId = (v.upiId || (upiList.find(function (u) { return u.isDefault; }) || {}).upiId || '').trim();
     var effectivePayee = (v.payeeName || localStorage.getItem('frose_custom_payee_name') || v.businessName || 'Stall Counter').trim();
     var generatedQrUrl = '';
     if (!safeQr && effectiveUpiId && window.FroseQrLocal && typeof window.FroseQrLocal.toDataUrl === 'function') {
@@ -231,13 +240,46 @@
       on: { change: window.handleScannerImageUpload },
     });
 
+    var savedUpiSelectorNode = null;
+    if (upiList.length > 0) {
+      var selectOptions = upiList.map(function (entry) {
+        return el('option', {
+          value: entry.id,
+          selected: entry.isDefault || entry.upiId === effectiveUpiId,
+        }, entry.upiId + (entry.isDefault ? ' (Active)' : ''));
+      });
+      var activeEntry = upiList.find(function (u) { return u.isDefault; }) || upiList[0];
+      savedUpiSelectorNode = el('div', { class: 'saas-field' }, [
+        el('label', { class: 'saas-label', for: 'sett-upi-select' }, 'Saved Counter UPI IDs'),
+        el('div', { style: 'display: flex; gap: 8px; align-items: center;' }, [
+          el('select', {
+            id: 'sett-upi-select',
+            class: 'saas-input',
+            style: 'flex: 1;',
+            on: { change: window.selectActiveUpiId },
+          }, selectOptions),
+          el('button', {
+            type: 'button',
+            id: 'btn-remove-upi-id',
+            class: 'saas-btn saas-btn-danger',
+            style: 'min-width: 44px; min-height: 44px; padding: 0 12px;',
+            'aria-label': 'Remove selected UPI ID',
+            on: { click: function () {
+              var sel = document.getElementById('sett-upi-select');
+              window.removeVendorUpiId(sel ? sel.value : (activeEntry && activeEntry.id));
+            } },
+          }, 'Remove'),
+        ]),
+      ]);
+    }
+
     stack.appendChild(
       el('section', { class: 'saas-card', style: 'display: flex; flex-direction: column; gap: 12px;' }, [
         el('h3', { style: 'margin: 0; font-size: 16px; font-weight: 800;' }, '2. UPI Payment QR (Manual Soundbox/App Confirmation)'),
         el('div', { style: 'display: flex; align-items: center; gap: 14px; background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-md);' }, [
           el('div', { id: 'sett-qr-preview-box', style: 'width: 72px; height: 72px; border-radius: 10px; background: #FFF; display: flex; align-items: center; justify-content: center; flex-shrink: 0;' }, [qrPreviewNode]),
           el('div', { style: 'flex: 1; min-width: 0;' }, [
-            el('div', { id: 'sett-qr-vpa-display', style: 'font-size: 13px; font-weight: 800;' }, v.upiId ? 'VPA: ' + v.upiId : 'Set up payment QR'),
+            el('div', { id: 'sett-qr-vpa-display', style: 'font-size: 13px; font-weight: 800;' }, effectiveUpiId ? 'VPA: ' + effectiveUpiId : 'Set up payment QR'),
             fileInput,
             el('button', {
               type: 'button',
@@ -247,10 +289,12 @@
             }, 'Upload Counter QR Image'),
           ]),
         ]),
+        savedUpiSelectorNode,
         el('div', { style: 'display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;' }, [
           el('div', { class: 'saas-field' }, [
-            el('label', { class: 'saas-label', for: 'sett-upi-id' }, 'Counter UPI VPA *'),
+            el('label', { class: 'saas-label', for: 'sett-upi-id' }, 'Add / Update Counter UPI VPA *'),
             el('input', { type: 'text', id: 'sett-upi-id', class: 'saas-input', value: effectiveUpiId, placeholder: 'e.g. stall@okaxis' }),
+            el('div', { id: 'sett-upi-error', style: 'display: none; color: #ef4444; font-size: 12px; font-weight: 700; margin-top: 4px;' }),
           ]),
           el('div', { class: 'saas-field' }, [
             el('label', { class: 'saas-label', for: 'sett-payee-name' }, 'Payee Name'),
@@ -263,7 +307,7 @@
           class: 'saas-btn saas-btn-primary',
           on: { click: window.savePaymentScanner },
         }, 'Save UPI QR Settings'),
-      ])
+      ].filter(Boolean))
     );
 
     // 4. Appearance, Theme & Language
@@ -856,12 +900,105 @@
     toast('Stall profile & compliance saved', 'success');
   };
 
+  function syncLegacyIndexUpiDom() {
+    var v = currentVendor || {};
+    var upiEl = document.getElementById('sett-upi-id');
+    var payeeEl = document.getElementById('sett-payee-name');
+    var vpaDisplay = document.getElementById('sett-qr-vpa-display');
+    if (upiEl && document.activeElement !== upiEl) {
+      upiEl.value = v.upiId || '';
+    }
+    if (payeeEl && document.activeElement !== payeeEl) {
+      payeeEl.value = v.payeeName || v.businessName || '';
+    }
+    if (vpaDisplay) {
+      vpaDisplay.textContent = v.upiId ? 'VPA: ' + v.upiId : 'Set up payment QR';
+    }
+  }
+
+  async function persistVendorUpiState(nextVendor) {
+    currentVendor = Object.assign({}, currentVendor || {}, nextVendor || {});
+    localStorage.setItem('frose_current_vendor', JSON.stringify(currentVendor));
+    if (currentVendor.upiId) {
+      localStorage.setItem('frose_custom_upi_id', currentVendor.upiId);
+    } else {
+      localStorage.removeItem('frose_custom_upi_id');
+    }
+    if (currentVendor.payeeName) {
+      localStorage.setItem('frose_custom_payee_name', currentVendor.payeeName);
+    } else {
+      localStorage.removeItem('frose_custom_payee_name');
+    }
+    if (window.FroseIdbStore && currentVendor.id && typeof window.FroseIdbStore.setMeta === 'function') {
+      try {
+        await window.FroseIdbStore.setMeta('vendor_profile', {
+          vendor_id: currentVendor.id,
+          value: currentVendor,
+        });
+      } catch (_) {}
+    }
+    syncLegacyIndexUpiDom();
+    await renderSettingsHub();
+  }
+
+  window.selectActiveUpiId = async function (e) {
+    var entryId = e && e.target ? e.target.value : '';
+    if (!entryId) return;
+    if (localStorage.getItem('frose_session_active') && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      try {
+        var fn = window.froseApiFetch || fetch;
+        var res = await fn('/api/v1/auth/upi-ids/' + encodeURIComponent(entryId), {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+          body: JSON.stringify({ isDefault: true }),
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          toast(data?.error?.message || data?.message || 'Failed to switch UPI ID', 'danger');
+          return;
+        }
+        await persistVendorUpiState({ upiId: data.upiId, upiIds: data.upiIds });
+        toast('Active UPI ID set to ' + data.upiId, 'success');
+      } catch (_) {
+        toast('Network error switching UPI ID', 'danger');
+      }
+    }
+  };
+
+  window.removeVendorUpiId = async function (entryId) {
+    if (!entryId) return;
+    if (localStorage.getItem('frose_session_active') && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      try {
+        var fn = window.froseApiFetch || fetch;
+        var res = await fn('/api/v1/auth/upi-ids/' + encodeURIComponent(entryId), {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: { 'X-FROSE-CSRF': '1' },
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          toast(data?.error?.message || data?.message || 'Failed to remove UPI ID', 'danger');
+          return;
+        }
+        await persistVendorUpiState({ upiId: data.upiId, upiIds: data.upiIds });
+        toast('UPI ID removed', 'success');
+      } catch (_) {
+        toast('Network error removing UPI ID', 'danger');
+      }
+    }
+  };
+
   window.savePaymentScanner = async function () {
     var upiId = (document.getElementById('sett-upi-id')?.value || '').trim();
     var payee = (document.getElementById('sett-payee-name')?.value || '').trim();
-    var vpaRegex = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
+    var errEl = document.getElementById('sett-upi-error');
+    if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
+    var vpaRegex = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
     if (!upiId || !vpaRegex.test(upiId)) {
-      toast('Enter a valid UPI ID (e.g. stall@okaxis)', 'warning');
+      var msg = 'Enter a valid UPI ID (e.g. stall@okaxis)';
+      if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+      toast(msg, 'warning');
       return;
     }
 
@@ -873,44 +1010,47 @@
     }
 
     try {
+      var serverState = { upiId: upiId };
+      if (payee) serverState.payeeName = payee;
+
       if (localStorage.getItem('frose_session_active') && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
         var fn = window.froseApiFetch || fetch;
-        var res = await fn('/api/v1/auth/profile', {
-          method: 'PATCH',
+        var res = await fn('/api/v1/auth/upi-ids', {
+          method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
           body: JSON.stringify({
             upiId: upiId,
-            payeeName: payee || null,
+            setDefault: true,
           }),
         });
         var data = await res.json().catch(function () { return {}; });
         if (!res.ok) {
-          toast(data?.error?.message || data?.message || 'Failed to save UPI settings', 'danger');
+          var errMsg = data?.error?.message || data?.message || 'Failed to save UPI ID';
+          if (errEl) { errEl.textContent = errMsg; errEl.style.display = 'block'; }
+          toast(errMsg, 'danger');
           return;
         }
-        if (data && data.vendor) {
-          currentVendor = Object.assign({}, currentVendor || {}, data.vendor);
+        serverState.upiId = data.upiId || upiId;
+        serverState.upiIds = Array.isArray(data.upiIds) ? data.upiIds : [];
+
+        if (payee) {
+          var pRes = await fn('/api/v1/auth/profile', {
+            method: 'PATCH',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+            body: JSON.stringify({ payeeName: payee }),
+          });
+          if (pRes && pRes.ok) {
+            var pData = await pRes.json().catch(function () { return {}; });
+            if (pData && pData.vendor) {
+              serverState = Object.assign({}, pData.vendor, serverState);
+            }
+          }
         }
       }
 
-      currentVendor = currentVendor || {};
-      currentVendor.upiId = upiId;
-      if (payee) currentVendor.payeeName = payee;
-      localStorage.setItem('frose_current_vendor', JSON.stringify(currentVendor));
-      localStorage.setItem('frose_custom_upi_id', upiId);
-      if (payee) localStorage.setItem('frose_custom_payee_name', payee);
-      else localStorage.removeItem('frose_custom_payee_name');
-
-      if (window.FroseIdbStore && currentVendor.id && typeof window.FroseIdbStore.setMeta === 'function') {
-        try {
-          await window.FroseIdbStore.setMeta('vendor_profile', {
-            vendor_id: currentVendor.id,
-            value: currentVendor,
-          });
-        } catch (_) {}
-      }
-      renderSettingsHub();
+      await persistVendorUpiState(serverState);
       toast('UPI QR settings saved', 'success');
     } catch (_) {
       toast('Network error saving UPI settings', 'danger');
@@ -952,6 +1092,7 @@
   async function initSettings() {
     loadVendorFromStorage();
     await hydrateVendorProfileFromServer();
+    syncLegacyIndexUpiDom();
     await renderSettingsHub();
     if (!window.__FROSE_SETTINGS_PWA_SUBSCRIBED__ && window.FrosePwaUpdater && typeof window.FrosePwaUpdater.subscribe === 'function') {
       window.__FROSE_SETTINGS_PWA_SUBSCRIBED__ = true;

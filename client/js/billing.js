@@ -1370,6 +1370,43 @@
 
   let activeReceiptWidth = '58';
   let whatsappTargetOrder = null;
+  let preRenderedReceiptImage = null;
+
+  function getOrderKeyForPrewarm(orderObj) {
+    if (!orderObj) return '';
+    return String(orderObj.id || orderObj.clientOrderId || orderObj.tokenNumber || orderObj.tokenNo || 'order');
+  }
+
+  function prewarmReceiptImage(orderObj) {
+    if (!orderObj || !window.FroseReceiptView || typeof window.FroseReceiptView.buildThermalReceiptImage !== 'function') {
+      return Promise.resolve(null);
+    }
+    const orderKey = getOrderKeyForPrewarm(orderObj);
+    const width = activeReceiptWidth;
+    if (
+      preRenderedReceiptImage &&
+      preRenderedReceiptImage.orderKey === orderKey &&
+      preRenderedReceiptImage.paperWidth === width &&
+      preRenderedReceiptImage.file
+    ) {
+      return Promise.resolve(preRenderedReceiptImage);
+    }
+    const vendorProfile = getActiveVendorProfile();
+    return window.FroseReceiptView.buildThermalReceiptImage(orderObj, vendorProfile, {
+      paperWidth: width,
+    })
+      .then((img) => {
+        preRenderedReceiptImage = {
+          orderKey,
+          paperWidth: width,
+          blob: img.blob,
+          file: img.file,
+          fileName: img.fileName,
+        };
+        return preRenderedReceiptImage;
+      })
+      .catch(() => null);
+  }
 
   window.setReceiptPaperWidth = function (width) {
     const area = document.getElementById('receipt-print-area');
@@ -1383,6 +1420,9 @@
     }
     if (b58) b58.classList.toggle('active', w === '58');
     if (b80) b80.classList.toggle('active', w === '80');
+    if (activeReceiptOrder) {
+      prewarmReceiptImage(activeReceiptOrder);
+    }
   };
 
   window.openReceiptModal = function (orderObj) {
@@ -1404,6 +1444,7 @@
 
     const area = document.getElementById('receipt-print-area');
     window.FroseReceiptView.renderReceiptDom(area, orderObj, getActiveVendorProfile(), window.FroseSafeDom);
+    prewarmReceiptImage(orderObj);
     window.openModal('receipt-modal');
   };
 
@@ -1479,6 +1520,7 @@
   function openWhatsAppPhoneSheetForOrder(orderObj) {
     if (!orderObj || !window.FroseReceiptView) return;
     whatsappTargetOrder = orderObj;
+    prewarmReceiptImage(orderObj);
     const inputEl = document.getElementById('wa-phone-input');
     const directLink = document.getElementById('btn-wa-direct-link');
     if (inputEl) inputEl.value = '';
@@ -1492,6 +1534,60 @@
       setTimeout(() => inputEl.focus(), 60);
     }
   }
+
+  window.shareReceiptImageSync = function () {
+    const orderObj = activeReceiptOrder || lastCompletedOrder;
+    if (!orderObj || !window.FroseReceiptView) return;
+    const vendorProfile = getActiveVendorProfile();
+    const caption = window.FroseReceiptView.buildWhatsAppCaption(orderObj, vendorProfile);
+    const orderKey = getOrderKeyForPrewarm(orderObj);
+    const cached =
+      preRenderedReceiptImage &&
+      preRenderedReceiptImage.orderKey === orderKey &&
+      preRenderedReceiptImage.file
+        ? preRenderedReceiptImage
+        : null;
+
+    if (
+      cached &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [cached.file] })
+    ) {
+      // Invoke synchronously inside user click gesture to avoid NotAllowedError
+      Promise.resolve(
+        navigator.share({
+          files: [cached.file],
+          title: 'FROSE Receipt',
+          text: caption,
+        }),
+      )
+        .then(() => {
+          notify(tr('receipt.wa_share_sent', 'Thermal receipt shared to WhatsApp.'), 'success');
+        })
+        .catch((err) => {
+          if (err && err.name === 'AbortError') return;
+          triggerPngDownload(cached.blob, cached.fileName);
+          notify('Receipt PNG downloaded — attach in WhatsApp.', 'success');
+        });
+      return;
+    }
+
+    // Fallback: build or use cached blob to download PNG & copy text
+    const ensurePromise = cached ? Promise.resolve(cached) : prewarmReceiptImage(orderObj);
+    ensurePromise.then((img) => {
+      if (!img) {
+        notify('Could not generate thermal receipt image', 'error');
+        return;
+      }
+      triggerPngDownload(img.blob, img.fileName);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(caption).catch(() => {});
+      }
+      notify('Receipt PNG downloaded & text copied — attach in WhatsApp.', 'success');
+    });
+  };
 
   window.openWhatsAppPhoneSheet = function () {
     openWhatsAppPhoneSheetForOrder(activeReceiptOrder);
@@ -1523,9 +1619,6 @@
 
     try {
       const vendorProfile = getActiveVendorProfile();
-      const img = await window.FroseReceiptView.buildThermalReceiptImage(orderObj, vendorProfile, {
-        paperWidth: activeReceiptWidth,
-      });
       const caption = window.FroseReceiptView.buildWhatsAppCaption(orderObj, vendorProfile);
       const waUrl = window.FroseReceiptView.buildWhatsAppUrl(norm.e164Digits, caption);
 
@@ -1534,17 +1627,23 @@
         directLink.style.display = 'inline-flex';
       }
 
-      const canShareFiles = Boolean(
-        navigator.canShare &&
+      const orderKey = getOrderKeyForPrewarm(orderObj);
+      const cached =
+        preRenderedReceiptImage &&
+        preRenderedReceiptImage.orderKey === orderKey &&
+        preRenderedReceiptImage.file
+          ? preRenderedReceiptImage
+          : null;
+
+      // If pre-rendered File is already ready, call navigator.share synchronously BEFORE any await!
+      if (
+        cached &&
         typeof navigator.canShare === 'function' &&
         typeof navigator.share === 'function' &&
-        img.file &&
-        navigator.canShare({ files: [img.file] })
-      );
-
-      if (canShareFiles) {
+        navigator.canShare({ files: [cached.file] })
+      ) {
         try {
-          await navigator.share({ files: [img.file], text: caption });
+          await navigator.share({ files: [cached.file], title: 'FROSE Receipt', text: caption });
           notify(tr('receipt.wa_share_sent', 'Thermal receipt shared to WhatsApp.'), 'success');
           window.closeModal('whatsapp-phone-sheet');
           return;
@@ -1552,6 +1651,10 @@
           if (shareErr && shareErr.name === 'AbortError') return;
         }
       }
+
+      const img = cached || (await window.FroseReceiptView.buildThermalReceiptImage(orderObj, vendorProfile, {
+        paperWidth: activeReceiptWidth,
+      }));
 
       triggerPngDownload(img.blob, img.fileName);
       notify(tr('receipt.wa_image_ready', 'Thermal receipt PNG downloaded — attach and send in WhatsApp chat.'), 'success');
@@ -2648,6 +2751,7 @@
     openDeleteCategoryModal: (catName) => window.openDeleteCategoryModal(catName),
     getCategoryRecords: () => categoryRecords,
     openReceiptModal: (ord) => window.openReceiptModal(ord),
+    getPreRenderedReceiptImage: () => preRenderedReceiptImage,
     openVoidOrderModal: (id, lbl) => window.openVoidOrderModal(id, lbl),
     refreshProfileUI: populateProfileInfo,
   };

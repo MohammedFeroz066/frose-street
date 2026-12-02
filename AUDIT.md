@@ -572,3 +572,19 @@ All Step 1E PostgreSQL 16 Row-Level Security (RLS), least-privilege `app_user` i
   5. **`PROD-05`:** Enabled 4–6 digit string PINs preserving leading zeros (`0482`, `009123`), added `FroseSafeDom.wrapPasswordInput` (`44×44px` Eye SVG toggle, zero `innerHTML`), Confirm New PIN, inline error alerts, and stale-state recovery across Settings, Payments PIN sheet, and Registration.
   6. **`GATE-04`:** Added **Gate 10 (Real-PostgreSQL Persistence & Hierarchical Nav E2E Gate, 10A–10E)** to `scripts/verify-e2e-flows.mjs` and codified Gate 10 in `AGENTS.md`.
 - **Next Permitted Step:** **Gate Stop.** All automated checks (`tsc --noEmit`, `tests/unit`, `tests/integration`, `pnpm verify:all-gates` Gates 1–10) run after final commit; awaiting explicit Project Head approval before merging or pushing to `master`.
+
+
+---
+
+## SaaS Feature-Flagged Master QR, Dine-In Tables, Split/Proof Checkout & Packaging WhatsApp Ready (`feat/saas-master-qr-tables-checkout-wa`)
+- **Branch:** `feat/saas-master-qr-tables-checkout-wa` (cut from `master`)
+- **Pre-Implementation Audit:**
+  - Verified zero legacy duplicate table-ordering portal files or routes existed in `client/` or `server/`. Unified all public QR self-ordering under `/order/:slug` (`client/order.html`, `client/js/public-order.js`, `server/src/modules/public-order/`).
+- **Implemented:**
+  1. **`QR-01`:** Added `server/src/db/migrations/025_saas_qr_ordering_and_tables.ts` (`vendors.public_slug`, `vendors.feature_flags`, `vendors.qr_ordering_paused`, `vendor_tables` with strict tenant RLS & `app_user` grants, and QR order/split/proof/WhatsApp columns on `orders`), `server/src/modules/qr/qr-flags.ts`, `memory-db.ts` updates, and `tests/unit/qr-01-schema.test.ts`.
+  2. **`QR-02`:** Upgraded `server/src/modules/admin/` and `client/admin.html` / `client/css/admin.css` / `client/js/admin-page.js` with editable `publicSlug` + live `/order/:slug` preview, SaaS Feature Module presets & toggles, passphrase eye toggles, 1-click Master QR Link/PNG export, and `tests/integration/qr-02-admin-flags-pg.test.ts`.
+  3. **`QR-03`:** Added `server/src/modules/tables/` (`GET/POST/PUT/DELETE /api/v1/tables`, `PATCH /api/v1/tables/qr-pause`), feature-flagged Master Stall QR card + Branded Obsidian/Emerald Standee PNG export + Dine-In Tables manager in `client/js/settings-component.js`, and `tests/integration/qr-03-tables-pg.test.ts`.
+  4. **`QR-04`:** Built `/order/:slug` (`client/order.html`, `client/css/public-order.css`, `client/js/public-order.js`) + `/api/v1/public/*` (`public-order.routes.ts`, `public-order.service.ts`, `public-order.sse.ts`) with ~450ms FROSE splash, optional mobile gate, live PostgreSQL menu, Cash/UPI/Split (integer paise), magic-byte-validated payment proof upload, rate-limiting, live SSE tracker, and `tests/integration/qr-04-public-order-pg.test.ts`.
+  5. **`QR-05`:** Added `/api/v1/orders/qr-pending`, `/:id/payment-proof`, `/:id/approve-payment`, `/:id/reject-payment`, `/:id/whatsapp-ready`, `client/js/qr-approvals.js` in `billing.html`, QR badges in `kitchen.js` & `packaging.js`, Packaging **Order Ready & WhatsApp** (`wa.me/91<phone>?text=...`), and `tests/integration/qr-05-approval-and-wa-pg.test.ts`.
+  6. **`GATE-05`:** Added **Gate 11 (11A–11E)** against real Express + PostgreSQL in `scripts/verify-e2e-flows.mjs` and codified Gate 11 in `AGENTS.md`.
+- **Next Permitted Step:** **Gate Stop.** All automated checks (`tsc --noEmit`, `tests/unit`, `tests/integration`, `pnpm verify:all-gates` Gates 1–11) run after final commit, with `_qr_saas_screenshots/` visually inspected; awaiting explicit Project Head approval before merging or pushing to `master`.

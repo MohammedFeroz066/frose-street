@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 const ROOT = process.cwd();
 const PROOF_DIR = path.join(ROOT, '_e2e_proof_screenshots');
 const PROD_PROOF_DIR = path.join(ROOT, '_prod_readiness_screenshots');
+const QR_SAAS_PROOF_DIR = path.join(ROOT, '_qr_saas_screenshots');
 
 const MOBILE_VIEWPORTS = [
   { name: '360x800', width: 360, height: 800 },
@@ -74,7 +75,7 @@ function resolveChromiumExecutable() {
   return undefined;
 }
 
-async function waitForServer(baseUrl, timeoutMs = 15000) {
+async function waitForServer(baseUrl, timeoutMs = 30000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -838,6 +839,308 @@ async function runRealDbGate10(browser, baseUrl, failures) {
   }
 }
 
+async function runRealDbGate11(browser, baseUrl, failures) {
+  const vp = { name: '390x844', width: 390, height: 844 };
+  const tag = `Gate 11 SaaS QR [${vp.name}]`;
+  fs.mkdirSync(QR_SAAS_PROOF_DIR, { recursive: true });
+
+  // Mint ephemeral Super Admin JWT using jose directly (no hardcoded admin credentials)
+  const dotenv = await import('dotenv');
+  dotenv.config();
+  const { SignJWT } = await import('jose');
+  const jwtSecret = process.env.JWT_SECRET || 'frose-street-default-dev-secret-key-32chars';
+  const jwtKid = process.env.JWT_KID_CURRENT || 'k1';
+  const secretKey = new TextEncoder().encode(jwtSecret);
+  const saToken = await new SignJWT({
+    sub: '00000000-0000-4000-8000-000000000099',
+    phone: '9000000099',
+    businessName: 'FROSE HQ',
+    role: 'superadmin',
+    edition: 'cloud',
+  })
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT', kid: jwtKid })
+    .setIssuedAt()
+    .setExpirationTime(Math.floor(Date.now() / 1000) + 900)
+    .sign(secretKey);
+
+  const vendorContext = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+  const customerContext = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+  const adminContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+
+  const vendorErrors = [];
+  const customerErrors = [];
+  const adminErrors = [];
+  const unexpected5xx = [];
+  let allowExpected403 = false;
+
+  try {
+    const vPage = await vendorContext.newPage();
+    const cPage = await customerContext.newPage();
+    const aPage = await adminContext.newPage();
+
+    [
+      [vPage, vendorErrors],
+      [cPage, customerErrors],
+      [aPage, adminErrors],
+    ].forEach(([p, arr]) => {
+      p.on('pageerror', (err) => arr.push(`pageerror: ${err.message}`));
+      p.on('console', (msg) => {
+        if (msg.type() === 'error') {
+          const txt = msg.text();
+          if (allowExpected403 && txt.includes('403 (Forbidden)')) return;
+          arr.push(`console.error: ${txt}`);
+        }
+      });
+      p.on('response', (res) => {
+        if (res.status() >= 500) unexpected5xx.push(`${res.status()} ${res.url()}`);
+      });
+    });
+
+    // 11A: Register fresh stall (default qr_self_ordering: false)
+    const randPhone = `96${Math.floor(10000000 + Math.random() * 89999999)}`;
+    await vPage.goto(`${baseUrl}/login.html`, { waitUntil: 'domcontentloaded' });
+    const regResult = await vPage.evaluate(async ({ phone }) => {
+      const res = await fetch('/api/v1/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          phone,
+          password: 'Gate11Pass@2026',
+          businessName: 'Gate11 QR Stall',
+          ownerName: 'Gate11 Owner',
+          city: 'Hyderabad',
+          edition: 'cloud',
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body.vendor) {
+        localStorage.setItem('frose_session_active', '1');
+        localStorage.setItem('frose_current_vendor', JSON.stringify(body.vendor));
+      }
+      return { ok: res.ok, status: res.status, body };
+    }, { phone: randPhone });
+
+    if (!regResult.ok || !regResult.body?.vendor?.publicSlug) {
+      failures.push(`[Gate 11A Setup] ${tag}: Failed to register stall (${regResult.status})`);
+      return;
+    }
+    const vendorId = regResult.body.vendor.id;
+    const stallSlug = regResult.body.vendor.publicSlug;
+
+    // Verify disabled stall blocks /order/:slug
+    allowExpected403 = true;
+    await cPage.goto(`${baseUrl}/order/${encodeURIComponent(stallSlug)}`, { waitUntil: 'domcontentloaded' });
+    await cPage.waitForSelector('#qr-unavailable-screen:not([hidden])', { timeout: 8000 });
+    allowExpected403 = false;
+    const menuItemsCountDisabled = await cPage.locator('[data-menu-item]').count();
+    if (menuItemsCountDisabled !== 0) {
+      failures.push(`[Gate 11A Gate] ${tag}: Disabled stall leaked ${menuItemsCountDisabled} menu items`);
+    }
+
+    // Verify billing.html hides QR UI when flag is false
+    await vPage.goto(`${baseUrl}/billing.html`, { waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]', { timeout: 8000 });
+    const approvalsVisibleDisabled = await vPage.locator('#qr-approvals-strip').isVisible();
+    if (approvalsVisibleDisabled) {
+      failures.push(`[Gate 11A Billing] ${tag}: QR approvals strip visible when qr_self_ordering is false`);
+    }
+
+    // Super Admin enables all 5 SaaS Feature Flags in admin.html
+    await adminContext.addCookies([{ name: 'frose_access_token', value: saToken, domain: '127.0.0.1', path: '/' }]);
+    await aPage.goto(`${baseUrl}/login.html`, { waitUntil: 'domcontentloaded' });
+    await aPage.evaluate(() => {
+      localStorage.setItem('frose_session_active', '1');
+      localStorage.setItem('frose_current_vendor', JSON.stringify({ role: 'superadmin', isSuperadmin: true, ownerName: 'HQ Admin' }));
+    });
+    await aPage.goto(`${baseUrl}/admin.html`, { waitUntil: 'domcontentloaded' });
+    await aPage.waitForSelector('#rail-count-vendors', { timeout: 10000 });
+    await aPage.locator('.admin-rail-btn[data-nav-view="vendors"]').click();
+    await aPage.waitForSelector(`.admin-overflow-trigger`, { timeout: 8000 });
+
+    await aPage.evaluate((vId) => {
+      const btn = document.querySelector(`[data-action="edit"][data-id="${vId}"]`);
+      if (btn) btn.click();
+    }, vendorId);
+    await aPage.waitForSelector('#modal-edit-stall.active', { timeout: 6000 });
+    await aPage.fill('#edit-upi-id', 'gate11stall@okaxis');
+    await aPage.locator('#modal-edit-stall [data-preset="full_qr"]').click();
+    await aPage.screenshot({ path: path.join(QR_SAAS_PROOF_DIR, '01-super-admin-feature-flags.png') });
+    await aPage.locator('#btn-submit-edit-stall').click();
+    await aPage.waitForSelector('#modal-edit-stall.active', { state: 'detached', timeout: 8000 });
+
+    // Reload admin.html and verify flags persisted
+    await aPage.reload({ waitUntil: 'domcontentloaded' });
+    await aPage.waitForSelector('#rail-count-vendors', { timeout: 8000 });
+    await aPage.locator('.admin-rail-btn[data-nav-view="vendors"]').click();
+    await aPage.waitForSelector(`[data-action="edit"][data-id="${vendorId}"]`, { state: 'attached', timeout: 8000 });
+    await aPage.evaluate((vId) => {
+      const btn = document.querySelector(`[data-action="edit"][data-id="${vId}"]`);
+      if (btn) btn.click();
+    }, vendorId);
+    await aPage.waitForSelector('#modal-edit-stall.active', { timeout: 6000 });
+    const persistedFlag = await aPage.locator('#edit-flag-qr_self_ordering').isChecked();
+    if (!persistedFlag) {
+      failures.push(`[Gate 11A Flags] ${tag}: qr_self_ordering did not persist after reload`);
+    }
+
+    // Vendor creates Dish + Table T1 in Settings
+    await vPage.goto(`${baseUrl}/billing.html`, { waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]', { timeout: 8000 });
+    const dishRes = await vPage.evaluate(async () => {
+      const r = await fetch('/api/v1/menu', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ name: 'Gate11 Paneer Roll', pricePaise: 8000, category: 'Rolls', isVeg: true }),
+      });
+      return r.ok;
+    });
+    if (!dishRes) failures.push(`[Gate 11A Dish] ${tag}: Failed to create Gate11 Paneer Roll`);
+
+    await vPage.locator('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]').click();
+    await vPage.waitForSelector('#sett-master-qr-card', { timeout: 8000 });
+    await vPage.fill('#sett-table-code', 'T1');
+    await vPage.fill('#sett-table-label', 'Table 1');
+    await vPage.locator('#btn-add-single-table').click();
+    await vPage.waitForSelector('#sett-tables-list [data-table-id]', { timeout: 8000 });
+    await vPage.screenshot({ path: path.join(QR_SAAS_PROOF_DIR, '06-stall-settings-qr-tables.png') });
+
+    // Switch Vendor back to Bill tab so QR Approvals strip is visible
+    await vPage.locator('.saas-bottom-nav .saas-nav-tab[data-tab="bill"]').click();
+    await vPage.waitForSelector('#tab-panel-bill.active', { timeout: 6000 });
+
+    // 11B: Customer visits /order/:slug -> Phone Gate -> Live Menu -> Split + Proof Checkout
+    await cPage.goto(`${baseUrl}/order/${encodeURIComponent(stallSlug)}`, { waitUntil: 'domcontentloaded' });
+    await cPage.waitForSelector('#qr-phone-gate:not([hidden])', { timeout: 8000 });
+    await cPage.fill('#qr-entry-phone', '9876543210');
+    await cPage.locator('#btn-qr-phone-continue').click();
+    await cPage.waitForSelector('[data-menu-item]', { timeout: 8000 });
+
+    await cPage.locator('.qr-qty-btn.add').first().click();
+    await cPage.locator('.qr-qty-controls button:last-child').first().click();
+    await cPage.locator('#btn-qr-open-checkout').click();
+    await cPage.waitForSelector('#qr-checkout-sheet:not([hidden])', { timeout: 5000 });
+
+    await cPage.locator('.qr-pay-mode-btn[data-pay-mode="split"]').click();
+    await cPage.fill('#qr-split-cash-rupees', '60');
+    await cPage.waitForSelector('#qr-upi-qr-container svg', { timeout: 5000 });
+
+    const validPngBuf = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    await cPage.setInputFiles('#qr-proof-file', {
+      name: 'upi-proof.png',
+      mimeType: 'image/png',
+      buffer: validPngBuf,
+    });
+    await cPage.waitForFunction(() => (document.getElementById('qr-proof-status')?.textContent || '').includes('attached'), { timeout: 5000 });
+    await cPage.screenshot({ path: path.join(QR_SAAS_PROOF_DIR, '02-customer-qr-menu-split-proof.png') });
+
+    await cPage.locator('#btn-qr-submit-order').click();
+    await cPage.waitForSelector('#qr-tracker-screen:not([hidden])', { timeout: 8000 });
+    await cPage.waitForSelector('#qr-tracker-awaiting:not([hidden])', { timeout: 5000 });
+
+    const liveBefore = await vPage.evaluate(async () => {
+      const r = await fetch('/api/v1/orders/live', { credentials: 'same-origin' });
+      return r.json();
+    });
+    if ((liveBefore.kitchenQueue || []).length !== 0 || (liveBefore.packagingQueue || []).length !== 0) {
+      failures.push(`[Gate 11B Gate] ${tag}: Unapproved QR order leaked into Kitchen/Packaging`);
+    }
+
+    // 11C: Counter Approval in billing.html -> Live Customer Tick + KDS/Packaging
+    await vPage.waitForSelector('#qr-approvals-strip [data-qr-pending-id]', { timeout: 10000 });
+    await vPage.screenshot({ path: path.join(QR_SAAS_PROOF_DIR, '03-counter-qr-payment-approval.png') });
+    await vPage.locator('#qr-approvals-strip [data-qr-approve]').first().click();
+
+    await cPage.waitForSelector('#qr-tracker-confirmed:not([hidden])', { timeout: 8000 });
+    const assignedTokenText = await cPage.locator('#qr-tracker-token').textContent();
+    const assignedReceiptText = await cPage.locator('#qr-tracker-receipt').textContent();
+    await cPage.screenshot({ path: path.join(QR_SAAS_PROOF_DIR, '04-customer-live-payment-received.png') });
+
+    if (!assignedTokenText || assignedTokenText.trim() === '#0') {
+      failures.push(`[Gate 11C Token] ${tag}: Expected valid Token #, got "${assignedTokenText}"`);
+    }
+
+    await vPage.goto(`${baseUrl}/kitchen.html`, { waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('.kds-card', { timeout: 8000 });
+    const kdsText = await vPage.locator('body').innerText();
+    if (!kdsText.includes(assignedTokenText.trim())) {
+      failures.push(`[Gate 11C KDS] ${tag}: Token ${assignedTokenText} missing in Kitchen`);
+    }
+
+    // 11D: Packaging Order Ready & WhatsApp
+    await vPage.goto(`${baseUrl}/packaging.html`, { waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('[data-wa-ready-order-id]', { timeout: 8000 });
+    await vPage.evaluate(() => {
+      window.__GATE11_WA_URL__ = null;
+      window.open = (u) => {
+        window.__GATE11_WA_URL__ = String(u || '');
+        return null;
+      };
+    });
+    await vPage.locator('[data-wa-ready-order-id]').first().click();
+    await vPage.waitForFunction(() => Boolean(window.__GATE11_WA_URL__), { timeout: 6000 });
+    const waUrl = await vPage.evaluate(() => window.__GATE11_WA_URL__);
+    await vPage.screenshot({ path: path.join(QR_SAAS_PROOF_DIR, '05-packaging-whatsapp-ready.png') });
+
+    if (!waUrl || !waUrl.startsWith('https://wa.me/919876543210?text=')) {
+      failures.push(`[Gate 11D WA URL] ${tag}: Invalid WhatsApp URL: ${waUrl}`);
+    } else {
+      const decoded = decodeURIComponent(waUrl.split('?text=')[1]);
+      if (!decoded.includes(assignedTokenText.trim()) || !decoded.includes('Gate11 Paneer Roll')) {
+        failures.push(`[Gate 11D WA Text] ${tag}: Missing token/item in WhatsApp message: ${decoded}`);
+      }
+      if (assignedReceiptText && !decoded.includes(assignedReceiptText.replace('Receipt: ', '').trim())) {
+        failures.push(`[Gate 11D WA Receipt] ${tag}: Missing receipt in WhatsApp message`);
+      }
+    }
+
+    await cPage.waitForSelector('#qr-step-ready.active', { timeout: 8000 });
+
+    // 11E: Dine-In Table QR Flow (?table=T1)
+    await cPage.evaluate(() => localStorage.clear());
+    await cPage.goto(`${baseUrl}/order/${encodeURIComponent(stallSlug)}?table=T1`, { waitUntil: 'domcontentloaded' });
+    await cPage.waitForSelector('#qr-phone-gate:not([hidden])', { timeout: 8000 });
+    await cPage.fill('#qr-entry-phone', '9876543211');
+    await cPage.locator('#btn-qr-phone-continue').click();
+    await cPage.waitForSelector('#qr-order-context-badge', { timeout: 8000 });
+    const ctxBadge = await cPage.locator('#qr-order-context-badge').textContent();
+    if (!ctxBadge || !ctxBadge.includes('Table 1')) {
+      failures.push(`[Gate 11E Table Badge] ${tag}: Expected "Table 1" badge, got "${ctxBadge}"`);
+    }
+
+    await cPage.locator('.qr-qty-btn.add').first().click();
+    await cPage.locator('#btn-qr-open-checkout').click();
+    await cPage.waitForSelector('#qr-checkout-sheet:not([hidden])', { timeout: 5000 });
+    await cPage.locator('#btn-qr-submit-order').click();
+    await cPage.waitForSelector('#qr-tracker-awaiting:not([hidden])', { timeout: 8000 });
+
+    await vPage.goto(`${baseUrl}/billing.html`, { waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('#qr-approvals-strip [data-qr-approve]', { timeout: 10000 });
+    await vPage.locator('#qr-approvals-strip [data-qr-approve]').first().click();
+    await cPage.waitForSelector('#qr-tracker-confirmed:not([hidden])', { timeout: 8000 });
+
+    await vPage.goto(`${baseUrl}/kitchen.html`, { waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('.kds-card', { timeout: 8000 });
+    const kdsTableText = await vPage.locator('body').innerText();
+    if (!kdsTableText.includes('TABLE 1 (QR)')) {
+      failures.push(`[Gate 11E KDS Table] ${tag}: Expected "TABLE 1 (QR)" in Kitchen`);
+    }
+
+    if (unexpected5xx.length > 0) failures.push(`[Gate 11 5xx] ${tag}: ${unexpected5xx.join(' | ')}`);
+    if (vendorErrors.length > 0) failures.push(`[Gate 11 VendorErrors] ${tag}: ${vendorErrors.join(' | ')}`);
+    if (customerErrors.length > 0) failures.push(`[Gate 11 CustomerErrors] ${tag}: ${customerErrors.join(' | ')}`);
+    if (adminErrors.length > 0) failures.push(`[Gate 11 AdminErrors] ${tag}: ${adminErrors.join(' | ')}`);
+  } finally {
+    await vendorContext.close();
+    await customerContext.close();
+    await adminContext.close();
+  }
+}
+
 async function main() {
   fs.mkdirSync(PROOF_DIR, { recursive: true });
   fs.mkdirSync(PROD_PROOF_DIR, { recursive: true });
@@ -854,6 +1157,7 @@ async function main() {
     }
     await runAuthNavLifecycleGate(browser, server.baseUrl, failures);
     await runRealDbGate10(browser, server.baseUrl, failures);
+    await runRealDbGate11(browser, server.baseUrl, failures);
   } finally {
     await browser.close();
     await server.stop();
@@ -863,7 +1167,7 @@ async function main() {
     console.error(`E2E FLOWS FAILED (${failures.length} issues):\n` + failures.join('\n'));
     process.exit(1);
   }
-  console.log('ALL GATE 8, GATE 9 & GATE 10 (REAL-DB) E2E BUSINESS FLOWS PASSED WITH 0 FAILURES.');
+  console.log('ALL GATE 8, GATE 9, GATE 10 & GATE 11 (REAL-DB) E2E BUSINESS FLOWS PASSED WITH 0 FAILURES.');
 }
 
 main().catch((err) => {

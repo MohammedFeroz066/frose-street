@@ -8,6 +8,7 @@ import { GSTIN_REGEX, FSSAI_REGEX, UPI_VPA_REGEX, ALLOWED_GST_RATE_BPS } from '.
 import { AppError } from '../../errors/app-error.js';
 import { PaymentService } from '../payments/payment.service.js';
 import { STREET_MENU_PRESETS } from '../menu/menu.presets.js';
+import { DEFAULT_VENDOR_FEATURE_FLAGS, slugifyVendorName } from '../qr/qr-flags.js';
 import { SubscriptionService } from '../subscriptions/subscription.service.js';
 import { LoginSecurityService } from './login-security.service.js';
 import {
@@ -130,6 +131,8 @@ export class AuthService {
       ? input.upiId.trim()
       : null;
     const initialPayeeName = trimmedUpiId ? input.businessName.trim().slice(0, 120) : null;
+    const baseSlug = slugifyVendorName(input.businessName);
+    const initialSlug = `${baseSlug.slice(0, 42)}-${newVendorId.slice(0, 4)}`;
 
     return withTenantContext(newVendorId, async (trx) => {
       // Insert vendor within its own tenant context
@@ -156,6 +159,9 @@ export class AuthService {
           stall_address: null,
           upi_id: trimmedUpiId,
           payee_name: initialPayeeName,
+          public_slug: initialSlug,
+          feature_flags: DEFAULT_VENDOR_FEATURE_FLAGS,
+          qr_ordering_paused: false,
         })
         .returningAll()
         .executeTakeFirstOrThrow();

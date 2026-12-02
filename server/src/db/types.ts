@@ -29,6 +29,9 @@ export interface VendorsTable {
   upi_id?: string | null;
   upi_ids_json?: string | null;
   payee_name?: string | null;
+  public_slug?: string | null;
+  feature_flags?: Record<string, boolean> | string | null;
+  qr_ordering_paused?: boolean;
   created_at: Generated<Timestamp>;
   updated_at: Generated<Timestamp>;
 }
@@ -126,6 +129,15 @@ export interface OrdersTable {
   edit_note?: string | null;
   ready_at?: Timestamp | null;
   delivered_at?: Timestamp | null;
+  order_source?: 'COUNTER' | 'QR_PARCEL' | 'QR_DINE_IN';
+  table_label?: string | null;
+  public_tracking_token?: string | null;
+  payment_approval_status?: 'APPROVED' | 'AWAITING_PAYMENT_APPROVAL' | 'REJECTED';
+  payment_split_cash_paise?: MoneyPaise;
+  payment_split_upi_paise?: MoneyPaise;
+  payment_proof_path?: string | null;
+  payment_approved_at?: Timestamp | null;
+  whatsapp_notified_at?: Timestamp | null;
   created_at: Generated<Timestamp>;
   updated_at: Generated<Timestamp>;
 }
@@ -223,8 +235,19 @@ export interface AdminAuditLogsTable {
   created_at: Generated<Timestamp>;
 }
 
+export interface VendorTablesTable {
+  id: Generated<string>;
+  vendor_id: string;
+  table_code: string;
+  label: string;
+  is_active: boolean;
+  created_at: Generated<Timestamp>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface Database {
   vendors: VendorsTable;
+  vendor_tables: VendorTablesTable;
   staff: StaffTable;
   devices: DevicesTable;
   biometric_credentials: BiometricCredentialsTable;

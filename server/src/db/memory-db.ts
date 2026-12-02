@@ -17,6 +17,7 @@ export const memoryPairingTokens = new Map<string, any>();
 export const memoryLockouts = new Map<string, any>();
 export const memoryRefreshTokens = new Map<string, any>();
 export const memoryAdminAuditLogs = new Map<string, any>();
+export const memoryVendorTables = new Map<string, any>();
 
 export const DEFAULT_DEMO_VENDOR_ID = 'v-stall-demo-01';
 
@@ -116,6 +117,8 @@ export function createMemoryDb(): Kysely<Database> {
         return memoryRefreshTokens;
       case 'admin_audit_logs':
         return memoryAdminAuditLogs;
+      case 'vendor_tables':
+        return memoryVendorTables;
       default:
         return memoryOrders;
     }

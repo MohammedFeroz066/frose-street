@@ -224,7 +224,7 @@
               order.whatsappNotifiedAt = data.order?.whatsappNotifiedAt || new Date().toISOString();
               order.orderStatus = data.order?.orderStatus || 'ready';
               btn.setAttribute('data-wa-url', data.whatsappUrl);
-              btn.textContent = '✓ WhatsApp Sent (Resend)';
+              btn.textContent = 'WhatsApp Sent (Resend)';
               btn.className = 'saas-btn saas-btn-secondary';
               try {
                 window.open(data.whatsappUrl, '_blank', 'noopener');
@@ -236,7 +236,7 @@
           }
         },
       },
-    }, isSent ? '✓ WhatsApp Sent (Resend)' : 'Order Ready & WhatsApp');
+    }, isSent ? 'WhatsApp Sent (Resend)' : 'Order Ready & WhatsApp');
   }
 
   // --- 4. RENDER LANES ---

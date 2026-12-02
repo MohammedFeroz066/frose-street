@@ -129,6 +129,15 @@
           <button type="button" id="pos-sync-status-badge" class="pos-sync-pill" data-click="openOutboxInspector" title="Offline Outbox & Sync Status" aria-label="Sync Status" style="cursor: pointer; font-family: inherit; min-height: 44px; min-width: 44px;">
             <span data-i18n="status.online">Online</span>
           </button>
+          <button type="button" class="saas-icon-btn online-orders-trigger" id="btn-online-orders-trigger" hidden aria-label="Online Orders" title="Online Orders">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/>
+              <line x1="3" y1="6" x2="21" y2="6"/>
+              <path d="M16 10a4 4 0 0 1-8 0"/>
+            </svg>
+            <span class="online-orders-label">Online Orders</span>
+            <span class="online-orders-badge" id="online-orders-unread-badge" hidden>0</span>
+          </button>
           <button type="button" class="saas-icon-btn" id="btn-cycle-theme" data-click="cycleWorkspaceTheme" title="Switch Theme (Light / Dark / Sunlight)" aria-label="Switch Theme">
             <span id="theme-cycle-icon" style="display: inline-flex; align-items: center;"></span>
           </button>
@@ -145,7 +154,6 @@
           <span id="pos-subscription-banner-text">Subscription notice</span>
           <span style="text-decoration: underline; flex-shrink: 0;">View Plan &rarr;</span>
         </button>
-        <div id="qr-approvals-strip" style="display: none; flex-direction: column; gap: 10px; margin-bottom: 12px;"></div>
         <div class="saas-billing-split">
 
           <!-- Left Column: Search, Vertical Category Rail & Menu Grid -->
@@ -720,6 +728,25 @@
           <button type="submit" class="saas-btn saas-btn-primary" style="flex: 2;">Update Dish</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Online Orders Drawer (QR-UX-02) -->
+  <div class="saas-drawer-backdrop" id="online-orders-drawer">
+    <div class="saas-drawer" role="dialog" aria-modal="true" aria-label="Online Orders">
+      <div class="online-orders-drawer-head">
+        <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+          <h3 style="margin: 0; font-size: 18px; font-weight: 800;">Online Orders</h3>
+          <span class="saas-pill saas-pill-amber" id="online-orders-drawer-count">0</span>
+        </div>
+        <button type="button" id="btn-close-online-orders-drawer" class="saas-btn saas-btn-secondary" style="min-width: 44px; min-height: 44px; padding: 0 12px;" aria-label="Close Online Orders">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="saas-field" style="margin-bottom: 12px;">
+        <input type="search" id="online-orders-filter-input" class="saas-input" placeholder="Filter by 3-digit ID (e.g. 482)..." aria-label="Filter online orders by 3-digit ID">
+      </div>
+      <div id="online-orders-drawer-body" class="online-orders-drawer-body"></div>
     </div>
   </div>
 

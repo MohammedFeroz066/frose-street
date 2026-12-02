@@ -197,7 +197,7 @@ export class OrderService {
         return {
           id: existingOrder.id,
           vendorId: existingOrder.vendor_id,
-          tokenNo: existingOrder.token_no,
+          tokenNo: Number(existingOrder.token_no ?? 0),
           tokenDisplay: `#${existingOrder.token_no}`,
           receiptNumber: existingOrder.receipt_number ?? null,
           subtotalPaise: Number(existingOrder.subtotal_paise ?? existingOrder.total_paise),
@@ -389,7 +389,7 @@ export class OrderService {
     const createdOrder = {
       id: order.id,
       vendorId: order.vendor_id,
-      tokenNo: order.token_no,
+      tokenNo: Number(order.token_no ?? 0),
       tokenDisplay: `#${order.token_no}`,
       receiptNumber: order.receipt_number ?? receiptNumber,
       subtotalPaise: Number(order.subtotal_paise ?? taxBreakdown.subtotalPaise),
@@ -644,7 +644,7 @@ export class OrderService {
     const updatedOrder = {
       id: order.id,
       vendorId: order.vendor_id,
-      tokenNo: order.token_no,
+      tokenNo: Number(order.token_no ?? 0),
       tokenDisplay: `#${order.token_no}`,
       receiptNumber: order.receipt_number ?? null,
       subtotalPaise: taxBreakdown.subtotalPaise,
@@ -705,7 +705,7 @@ export class OrderService {
     if (currentStatus === newStatus) {
       return {
         id: order.id,
-        tokenNo: order.token_no,
+        tokenNo: Number(order.token_no ?? 0),
         previousStatus: currentStatus,
         newStatus,
         cancelReason: order.cancel_reason ?? null,
@@ -797,7 +797,7 @@ export class OrderService {
 
     const result = {
       id: order.id,
-      tokenNo: order.token_no,
+      tokenNo: Number(order.token_no ?? 0),
       previousStatus: currentStatus,
       newStatus,
       cancelReason: newStatus === 'cancelled' ? cleanReason : (order.cancel_reason ?? null),
@@ -932,7 +932,7 @@ export class OrderService {
     if (nextStatus !== previousStatus) {
       WebSocketHub.broadcast(vendorId, 'order:status_changed', {
         id: orderId,
-        tokenNo: order.token_no,
+        tokenNo: Number(order.token_no ?? 0),
         previousStatus,
         newStatus: nextStatus,
         cancelReason: order.cancel_reason ?? null,
@@ -984,6 +984,7 @@ export class OrderService {
         id: o.id,
         tokenNo: o.token_no,
         tokenDisplay: `#${o.token_no}`,
+        qrRefCode: o.qr_ref_code || null,
         receiptNumber: o.receipt_number ?? null,
         totalPaise: Number(o.total_paise),
         totalRupees: Number(o.total_paise) / 100,
@@ -1043,7 +1044,7 @@ export class OrderService {
     return {
       id: order.id,
       vendorId: order.vendor_id,
-      tokenNo: order.token_no,
+      tokenNo: Number(order.token_no ?? 0),
       tokenDisplay: `#${order.token_no}`,
       receiptNumber: order.receipt_number ?? null,
       subtotalPaise: Number(order.subtotal_paise ?? order.total_paise),
@@ -1240,6 +1241,7 @@ export class OrderService {
 
     return orders.map((o: any) => ({
       id: o.id,
+      qrRefCode: o.qr_ref_code || null,
       orderSource: o.order_source || 'QR_PARCEL',
       tableLabel: o.table_label || null,
       customerPhone: o.customer_phone || null,
@@ -1383,6 +1385,7 @@ export class OrderService {
 
     return {
       id: updated.id,
+      qrRefCode: (updated as any).qr_ref_code || null,
       tokenNo: nextToken,
       receiptNumber,
       paymentApprovalStatus: 'APPROVED',

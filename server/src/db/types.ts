@@ -105,7 +105,7 @@ export interface MenuItemsTable {
 export interface OrdersTable {
   id: Generated<string>;
   vendor_id: string;
-  token_no: number;
+  token_no: number | null;
   customer_name: string | null;
   customer_phone: string | null;
   total_paise: MoneyPaise;
@@ -138,6 +138,7 @@ export interface OrdersTable {
   payment_proof_path?: string | null;
   payment_approved_at?: Timestamp | null;
   whatsapp_notified_at?: Timestamp | null;
+  qr_ref_code?: string | null;
   created_at: Generated<Timestamp>;
   updated_at: Generated<Timestamp>;
 }

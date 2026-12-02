@@ -247,8 +247,24 @@ describe('QR-04 PG16: Public QR Ordering, Phone Gate, Split Paise, Magic-Byte Pr
     const created = okRes.json();
     expect(created.trackingToken).toBeTruthy();
     expect(created.order.paymentApprovalStatus).toBe('AWAITING_PAYMENT_APPROVAL');
-    expect(created.order.tokenNumber).toBe(0);
+    expect(created.order.tokenNumber).toBeNull();
+    expect(created.order.qrRefCode).toMatch(/^QR-[1-9]\d{2}$/);
     expect(created.order.customerPhone).toBe('919876543210');
+
+    // Second concurrent pending QR order gets a distinct qrRefCode
+    const okRes2 = await app.inject({
+      method: 'POST',
+      url: `/api/v1/public/stalls/${enabledSlug}/orders`,
+      payload: {
+        customerPhone: '9876543211',
+        items: [{ menuItemId: itemId, quantity: 1 }],
+        paymentMethod: 'cash',
+      },
+    });
+    expect(okRes2.statusCode).toBe(201);
+    expect(okRes2.json().order.qrRefCode).toMatch(/^QR-[1-9]\d{2}$/);
+    expect(okRes2.json().order.qrRefCode).not.toBe(created.order.qrRefCode);
+    expect(okRes2.json().order.tokenNumber).toBeNull();
     expect(created.order.orderSource).toBe('QR_DINE_IN');
     expect(created.order.tableLabel).toBe('Table 1');
     expect(created.order.hasProof).toBe(true);

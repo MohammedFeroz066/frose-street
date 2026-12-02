@@ -6,7 +6,7 @@ import type { Database } from '../../db/types.js';
 import { getDatabase } from '../../db/database.js';
 import { withSuperadminContext, withTenantContext } from '../../db/rls-context.js';
 import { AppError } from '../../errors/app-error.js';
-import { normalizeFeatureFlags, normalizeIndianPhone } from '../qr/qr-flags.js';
+import { normalizeFeatureFlags, normalizeIndianPhone, generateQrRefCode } from '../qr/qr-flags.js';
 import { parseVariantsJson } from '../menu/menu.service.js';
 import { calculateOrderTax, type VendorTaxMode } from '../../utils/tax-calculator.js';
 import { parseVendorUpiIds } from '../auth/auth.service.js';
@@ -118,7 +118,8 @@ export function formatPublicOrderSnapshot(order: any, items: any[], stallName: s
     paymentApprovalStatus: order.payment_approval_status || 'APPROVED',
     paymentStatus: order.payment_status,
     status: order.order_status || order.status,
-    tokenNumber: Number(order.token_no ?? order.token_number ?? 0),
+    tokenNumber: order.token_no != null ? Number(order.token_no) : (order.token_number != null ? Number(order.token_number) : null),
+    qrRefCode: order.qr_ref_code || null,
     receiptNumber: order.receipt_number || null,
     totalPaise: Number(order.total_paise || 0),
     paymentSplitCashPaise: Number(order.payment_split_cash_paise ?? order.cash_paise ?? 0),
@@ -389,12 +390,26 @@ export class PublicOrderService {
         const trackingToken = randomUUID();
         const nowIso = new Date().toISOString();
 
+        // Pick a unique 3-digit verification code (QR-100..QR-999) among active pending QR orders
+        const activePendingRefs = await tx
+          .selectFrom('orders')
+          .select('qr_ref_code')
+          .where('vendor_id', '=', vendor.id)
+          .where('payment_approval_status', '=', 'AWAITING_PAYMENT_APPROVAL')
+          .execute();
+        const usedRefs = new Set(activePendingRefs.map((r: any) => r.qr_ref_code).filter(Boolean));
+        let qrRefCode = generateQrRefCode();
+        for (let attempt = 0; attempt < 25 && usedRefs.has(qrRefCode); attempt++) {
+          qrRefCode = generateQrRefCode();
+        }
+
         const insertedOrder = await tx
           .insertInto('orders')
           .values({
             id: orderId,
             vendor_id: vendor.id,
-            token_no: 0, // Assigned atomically when Counter confirms payment
+            token_no: null, // Strictly NULL until Counter confirms payment
+            qr_ref_code: qrRefCode,
             order_status: 'pending',
             payment_method: input.paymentMethod,
             payment_status: 'pending',

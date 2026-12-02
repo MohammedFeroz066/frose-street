@@ -588,3 +588,14 @@ All Step 1E PostgreSQL 16 Row-Level Security (RLS), least-privilege `app_user` i
   5. **`QR-05`:** Added `/api/v1/orders/qr-pending`, `/:id/payment-proof`, `/:id/approve-payment`, `/:id/reject-payment`, `/:id/whatsapp-ready`, `client/js/qr-approvals.js` in `billing.html`, QR badges in `kitchen.js` & `packaging.js`, Packaging **Order Ready & WhatsApp** (`wa.me/91<phone>?text=...`), and `tests/integration/qr-05-approval-and-wa-pg.test.ts`.
   6. **`GATE-05`:** Added **Gate 11 (11A–11E)** against real Express + PostgreSQL in `scripts/verify-e2e-flows.mjs` and codified Gate 11 in `AGENTS.md`.
 - **Next Permitted Step:** **Gate Stop.** All automated checks (`tsc --noEmit`, `tests/unit`, `tests/integration`, `pnpm verify:all-gates` Gates 1–11) run after final commit, with `_qr_saas_screenshots/` visually inspected; awaiting explicit Project Head approval before merging or pushing to `master`.
+
+
+---
+
+## Focused UX Patch: 3-Digit QR Verification ID & Dedicated Online Orders Drawer (`feat/qr-ref-id-and-online-orders-badge`)
+- **Branch:** `feat/qr-ref-id-and-online-orders-badge` (cut from `master`)
+- **Implemented:**
+  1. **`QR-UX-01`:** Added `server/src/db/migrations/026_qr_ref_code.ts` (`orders.qr_ref_code`, partial unique index on active `AWAITING_PAYMENT_APPROVAL` rows per vendor, nullable `token_no` until counter approval), `generateQrRefCode()` (`QR-100`..`QR-999`), `/api/v1/public/stalls/:slug/orders` alias, prominent `Order ID: QR-XXX` card on `client/order.html` waiting screen, and `tests/unit/qr-ux-01-ref-code.test.ts`.
+  2. **`QR-UX-02`:** Removed `#qr-approvals-strip` from `#tab-panel-bill` (`0px` menu shift), added feature-flagged `#btn-online-orders-trigger` with WhatsApp-style `#online-orders-unread-badge` in `billing.html` header, and built Tier-1 slide-over `#online-orders-drawer` with 3-digit ID filter, `QR-XXX` badges, and live Approve/Reject actions in `client/js/qr-approvals.js` & `client/css/workspace.css`.
+  3. **`GATE-06`:** Extended Gate 11 in `scripts/verify-e2e-flows.mjs` and `AGENTS.md` to verify `QR-XXX` format, `0px` menu grid shift, `360x800` header hit-test, live unread badge updates, and `Escape` drawer dismissal.
+- **Next Permitted Step:** **Gate Stop.** All post-final-commit checks (`tsc --noEmit`, `tests/unit`, `tests/integration`, `pnpm verify:all-gates` Gates 1–11) run and `_qr_ux_patch_screenshots/` inspected; awaiting Project Head approval before merging or pushing to `master`.

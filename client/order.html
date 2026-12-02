@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Self-Order — FROSE Street</title>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <link rel="icon" type="image/svg+xml" href="/icons/favicon-v2.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32-v2.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-v2.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/tokens.css?v=2.0.0">
+  <link rel="stylesheet" href="/css/ui-kit.css?v=2.0.0">
+  <link rel="stylesheet" href="/css/public-order.css?v=1.0.0">
+  <script src="/js/theme.js?v=2.0.0"></script>
+  <script src="/js/safe-dom.js?v=2.0.0"></script>
+  <script src="/js/qr-local.js?v=2.0.0"></script>
+</head>
+<body class="qr-order-body">
+  <!-- Step 1: Branded FROSE Street Logo Splash (~450ms) -->
+  <div id="qr-splash-screen" class="qr-splash-screen" role="status" aria-label="Loading FROSE Street">
+    <div class="qr-splash-card">
+      <div class="qr-splash-emblem" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="64" height="64">
+          <rect x="27" y="73" width="23" height="29" fill="#10B981" />
+          <path d="M27,42 L27,102 L50,102 M18,73 L57,73" fill="none" stroke="#0F172A" stroke-width="4.5" stroke-linecap="square" stroke-linejoin="miter" />
+          <path d="M91,42 L91,54 L57,54 L57,102 L67,102 L67,79 L87,79 L87,67 L67,67 L67,54" fill="none" stroke="#0F172A" stroke-width="4.5" stroke-linecap="square" stroke-linejoin="miter" />
+          <path d="M25,16 L39,16 L33,36 A9,8.5 0 0 1 15,36 Z" fill="#10B981" />
+          <path d="M39,16 L53,16 L51,36 A9,8.5 0 0 1 33,36 Z" fill="#047857" />
+          <path d="M53,16 L67,16 L69,36 A9,8.5 0 0 1 51,36 Z" fill="#10B981" />
+          <path d="M67,16 L81,16 L87,36 A9,8.5 0 0 1 69,36 Z" fill="#047857" />
+          <path d="M81,16 L95,16 L105,36 A9,8.5 0 0 1 87,36 Z" fill="#10B981" />
+          <path d="M25,16 L95,16 L105,36 A9,8.5 0 0 1 87,36 A9,8.5 0 0 1 69,36 A9,8.5 0 0 1 51,36 A9,8.5 0 0 1 33,36 A9,8.5 0 0 1 15,36 Z" fill="none" stroke="#0F172A" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round" />
+        </svg>
+      </div>
+      <div class="qr-splash-title">FROSE <span class="qr-accent-text">STREET</span></div>
+      <div class="qr-splash-sub">Fast Mobile Self-Ordering</div>
+    </div>
+  </div>
+
+  <!-- Unavailable / Paused Screen -->
+  <main id="qr-unavailable-screen" class="qr-center-screen" hidden>
+    <div class="saas-card qr-gate-card">
+      <div class="qr-gate-badge">FROSE STREET</div>
+      <h1 id="qr-unavailable-title" class="qr-gate-heading">Self-Ordering Unavailable</h1>
+      <p id="qr-unavailable-msg" class="qr-gate-sub">QR self-ordering is not enabled for this stall right now. Please place your order at the counter.</p>
+    </div>
+  </main>
+
+  <!-- Step 2: Immediate Mobile Number Gate -->
+  <main id="qr-phone-gate" class="qr-center-screen" hidden>
+    <form id="qr-phone-form" class="saas-card qr-gate-card">
+      <div class="qr-gate-badge" id="qr-phone-stall-badge">FROSE STREET</div>
+      <h1 id="qr-phone-stall-name" class="qr-gate-heading">Welcome</h1>
+      <p class="qr-gate-sub">Enter your mobile number so we can notify you as soon as your order is ready.</p>
+      <div class="saas-field" style="text-align: left;">
+        <label class="saas-label" for="qr-entry-phone">10-Digit Mobile Number</label>
+        <div class="qr-phone-input-row">
+          <span class="qr-phone-prefix">+91</span>
+          <input type="tel" id="qr-entry-phone" class="saas-input" inputmode="numeric" maxlength="10" placeholder="9876543210" autocomplete="tel" required>
+        </div>
+        <div id="qr-phone-error" class="qr-error-text" hidden></div>
+      </div>
+      <button type="submit" id="btn-qr-phone-continue" class="saas-btn saas-btn-primary saas-btn-block" style="min-height: 48px;">
+        Continue to Menu
+      </button>
+    </form>
+  </main>
+
+  <!-- Step 3: Live Owner Menu & Dynamic Cart -->
+  <div id="qr-menu-screen" class="qr-app-shell" hidden>
+    <header class="qr-header">
+      <div class="qr-header-left">
+        <div class="qr-stall-title" id="qr-menu-stall-name">Stall Menu</div>
+        <div class="qr-context-row">
+          <span class="qr-context-badge" id="qr-order-context-badge">PARCEL / TAKEAWAY</span>
+          <span class="qr-phone-chip" id="qr-header-phone-chip" hidden></span>
+        </div>
+      </div>
+      <button type="button" id="btn-qr-theme-cycle" class="saas-btn saas-btn-secondary qr-theme-btn" aria-label="Switch theme">Theme</button>
+    </header>
+
+    <div class="qr-category-rail" id="qr-category-rail" role="tablist" aria-label="Menu Categories"></div>
+
+    <main class="qr-menu-grid" id="qr-menu-grid"></main>
+
+    <div id="qr-cart-bar" class="qr-cart-bar" hidden>
+      <div class="qr-cart-summary">
+        <div id="qr-cart-count-text" class="qr-cart-count">0 items</div>
+        <div id="qr-cart-total-text" class="qr-cart-total">₹0</div>
+      </div>
+      <button type="button" id="btn-qr-open-checkout" class="saas-btn saas-btn-primary" style="min-height: 46px; padding: 0 20px;">
+        Review &amp; Pay
+      </button>
+    </div>
+  </div>
+
+  <!-- Step 4: Checkout Sheet (Cash / UPI / Split + Scanner + Proof) -->
+  <div id="qr-checkout-sheet" class="qr-sheet-overlay" role="dialog" aria-modal="true" hidden>
+    <div class="qr-sheet-card">
+      <div class="qr-sheet-head">
+        <h2 class="qr-sheet-title">Checkout &amp; Pay</h2>
+        <button type="button" id="btn-qr-close-checkout" class="saas-btn saas-btn-secondary" style="min-height: 44px; min-width: 44px;" aria-label="Close checkout">✕</button>
+      </div>
+
+      <div id="qr-checkout-items" class="qr-checkout-items"></div>
+
+      <div class="qr-checkout-total-row">
+        <span>Total Payable</span>
+        <strong id="qr-checkout-total-amount" class="qr-mono">₹0</strong>
+      </div>
+
+      <div class="qr-pay-modes" role="radiogroup" aria-label="Payment Method">
+        <button type="button" class="qr-pay-mode-btn active" data-pay-mode="cash">Cash</button>
+        <button type="button" class="qr-pay-mode-btn" data-pay-mode="upi">UPI</button>
+        <button type="button" class="qr-pay-mode-btn" data-pay-mode="split">Split (Cash + UPI)</button>
+      </div>
+
+      <div id="qr-phone-optional-wrap" class="saas-field" hidden>
+        <label class="saas-label" for="qr-checkout-phone">Mobile Number (Optional for WhatsApp ready alert)</label>
+        <input type="tel" id="qr-checkout-phone" class="saas-input" inputmode="numeric" maxlength="10" placeholder="10-digit mobile">
+      </div>
+
+      <!-- Split Inputs -->
+      <div id="qr-split-inputs" class="qr-split-box" hidden>
+        <div class="qr-split-grid">
+          <div class="saas-field">
+            <label class="saas-label" for="qr-split-cash-rupees">Cash (₹)</label>
+            <input type="number" id="qr-split-cash-rupees" class="saas-input" min="1" step="1" placeholder="e.g. 60">
+          </div>
+          <div class="saas-field">
+            <label class="saas-label" for="qr-split-upi-rupees">UPI (₹)</label>
+            <input type="number" id="qr-split-upi-rupees" class="saas-input" min="1" step="1" placeholder="e.g. 100">
+          </div>
+        </div>
+        <div id="qr-split-error" class="qr-error-text" hidden></div>
+      </div>
+
+      <!-- Live UPI QR Scanner -->
+      <div id="qr-upi-scanner-box" class="qr-upi-box" hidden>
+        <div class="qr-upi-amount-label" id="qr-upi-amount-label">Scan &amp; Pay ₹0 via UPI</div>
+        <div id="qr-upi-qr-container" class="qr-upi-qr-frame"></div>
+        <a id="btn-qr-open-upi-app" class="saas-btn saas-btn-secondary saas-btn-block" href="#" style="min-height: 44px; text-decoration: none;">
+          Open UPI App
+        </a>
+      </div>
+
+      <!-- Payment Proof Upload (Feature-flagged) -->
+      <div id="qr-proof-upload-box" class="qr-proof-box" hidden>
+        <label class="saas-label" for="qr-proof-file">Attach Payment Proof (Optional)</label>
+        <input type="file" id="qr-proof-file" accept="image/png,image/jpeg,image/webp" class="saas-input">
+        <div id="qr-proof-status" class="qr-proof-status"></div>
+      </div>
+
+      <div id="qr-checkout-error" class="qr-error-text" hidden></div>
+
+      <button type="button" id="btn-qr-submit-order" class="saas-btn saas-btn-primary saas-btn-block" style="min-height: 48px;">
+        Confirm &amp; Wait for Counter Approval
+      </button>
+    </div>
+  </div>
+
+  <!-- Step 5: Live Order Tracker (SSE) -->
+  <main id="qr-tracker-screen" class="qr-center-screen" hidden>
+    <div class="saas-card qr-tracker-card">
+      <div id="qr-tracker-awaiting" class="qr-tracker-state">
+        <div class="qr-pulse-dot"></div>
+        <h1 class="qr-gate-heading">Awaiting Counter Confirmation...</h1>
+        <p class="qr-gate-sub">Please wait a moment while the stall counter confirms your payment.</p>
+      </div>
+
+      <div id="qr-tracker-confirmed" class="qr-tracker-state" hidden>
+        <div id="qr-payment-confirmed-banner" class="qr-confirmed-banner">✓ Payment Received</div>
+        <div class="qr-token-hero">
+          <div class="qr-token-label">YOUR TOKEN</div>
+          <div id="qr-tracker-token" class="qr-token-number">#0</div>
+          <div id="qr-tracker-receipt" class="qr-receipt-sub"></div>
+        </div>
+        <div class="qr-progress-steps" id="qr-progress-steps">
+          <div class="qr-step active" id="qr-step-confirmed">Payment Confirmed ✓</div>
+          <div class="qr-step" id="qr-step-cooking">Cooking</div>
+          <div class="qr-step" id="qr-step-ready">Ready for Pickup!</div>
+        </div>
+      </div>
+
+      <div id="qr-tracker-rejected" class="qr-tracker-state" hidden>
+        <div class="qr-rejected-banner">Payment Not Confirmed</div>
+        <p class="qr-gate-sub">The counter could not confirm this payment. Please check with the stall counter or place a new order.</p>
+      </div>
+
+      <div id="qr-tracker-meta" class="qr-tracker-meta"></div>
+      <div id="qr-tracker-items" class="qr-checkout-items"></div>
+
+      <button type="button" id="btn-qr-new-order" class="saas-btn saas-btn-secondary saas-btn-block" style="min-height: 46px; margin-top: 10px;">
+        Place Another Order
+      </button>
+    </div>
+  </main>
+
+  <script src="/js/public-order.js?v=1.0.0"></script>
+</body>
+</html>

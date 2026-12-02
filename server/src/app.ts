@@ -24,6 +24,7 @@ import { paymentRoutes } from './modules/payments/payment.routes.js';
 import { subscriptionRoutes } from './modules/subscriptions/subscription.routes.js';
 import { adminRoutes } from './modules/admin/admin.routes.js';
 import { tableRoutes } from './modules/tables/table.routes.js';
+import { publicOrderRoutes } from './modules/public-order/public-order.routes.js';
 import type { HealthCheckResponse } from '../../shared/types/index.js';
 
 export interface BuildAppOptions {
@@ -120,7 +121,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (urlPath.startsWith('/api/')) return false;
       if (STATIC_ASSET_REGEX.test(urlPath) || urlPath === '/favicon.ico') return true;
       const accept = String(req.headers.accept || '');
-      return HTML_PORTAL_PATHS.has(urlPath) && accept.includes('text/html');
+      return (HTML_PORTAL_PATHS.has(urlPath) || urlPath.startsWith('/order/')) && accept.includes('text/html');
     },
   });
 
@@ -353,6 +354,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return reply.status(404).send({ error: 'Super Admin page not found' });
   });
 
+  // Public Customer QR Self-Ordering Portal Route (/order/:slug)
+  app.get('/order/:slug', async (_req, reply) => {
+    if (sendPortalHtml(reply, 'order.html')) return reply;
+    return reply.status(404).send({ error: 'Order page not found' });
+  });
+
   // Login Page Route
   app.get('/login', async (_req, reply) => {
     if (sendPortalHtml(reply, 'login.html')) return reply;
@@ -396,6 +403,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   // QR-03: Vendor Dine-In Tables & QR Ordering Pause Routes (/api/v1/tables)
   await app.register(tableRoutes, { prefix: '/api/v1/tables' });
+
+  // QR-04: Public Customer QR Ordering & SSE Tracking Routes (/api/v1/public)
+  await app.register(publicOrderRoutes, { prefix: '/api/v1/public' });
 
   // Test-only endpoint for verifying error handler
   if (config.NODE_ENV === 'test') {

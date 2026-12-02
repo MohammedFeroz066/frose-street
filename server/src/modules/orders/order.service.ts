@@ -956,13 +956,16 @@ export class OrderService {
       itemsByOrderId.get(item.order_id)!.push(formatOrderItemRow(item));
     }
 
-    const formattedOrders = orders.map((o) => {
+    const formattedOrders = orders
+      .filter((o: any) => o.payment_approval_status !== 'AWAITING_PAYMENT_APPROVAL' && o.payment_approval_status !== 'REJECTED')
+      .map((o: any) => {
       const pay = resolveOrderPaymentAmounts(o);
       const orderItems = itemsByOrderId.get(o.id) || [];
       return {
         id: o.id,
         tokenNo: o.token_no,
         tokenDisplay: `#${o.token_no}`,
+        receiptNumber: o.receipt_number ?? null,
         totalPaise: Number(o.total_paise),
         totalRupees: Number(o.total_paise) / 100,
         paymentMethod: o.payment_method,
@@ -970,7 +973,11 @@ export class OrderService {
         upiPaise: pay.upiPaise,
         orderStatus: o.order_status,
         orderType: normalizeOrderType(o.order_type, o.notes),
+        orderSource: o.order_source || 'COUNTER',
+        tableLabel: o.table_label || null,
         customerName: o.customer_name,
+        customerPhone: o.customer_phone || null,
+        whatsappNotifiedAt: o.whatsapp_notified_at || null,
         notes: o.notes,
         editedAt: o.edited_at ?? null,
         editNote: o.edit_note ?? null,
@@ -1129,6 +1136,9 @@ export class OrderService {
     let voidCount = 0;
 
     for (const o of filteredOrders) {
+      if ((o as any).payment_approval_status === 'AWAITING_PAYMENT_APPROVAL' || (o as any).payment_approval_status === 'REJECTED') {
+        continue;
+      }
       if (o.order_status === 'cancelled') {
         voidCount++;
         continue;

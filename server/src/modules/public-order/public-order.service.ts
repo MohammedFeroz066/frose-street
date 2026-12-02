@@ -325,7 +325,7 @@ export class PublicOrderService {
           let itemName = dbItem.name;
 
           if (reqItem.variantName) {
-            const variants = parseVariantsJson(dbItem.variants_json);
+            const variants = parseVariantsJson(dbItem.variants_json) || [];
             const matchedVar = variants.find((v) => v.name === reqItem.variantName);
             if (matchedVar) {
               unitPricePaise = Number(matchedVar.pricePaise || 0);

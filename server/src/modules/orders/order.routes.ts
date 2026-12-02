@@ -150,6 +150,80 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   });
 
   /**
+   * GET /api/v1/orders/qr-pending
+   * Lists QR self-orders awaiting counter payment confirmation
+   */
+  app.get('/qr-pending', { preHandler: [requireAuth] }, async (request, reply) => {
+    const orders = await withTenantContext(request.user!.sub, (db) =>
+      OrderService.listPendingQrOrders(db, request.user!.sub),
+    );
+    return reply.status(200).send({ orders });
+  });
+
+  /**
+   * GET /api/v1/orders/:id/payment-proof
+   * Authenticated tenant-only proof image endpoint
+   */
+  app.get('/:id/payment-proof', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = validateSchema(OrderIdParamSchema, request.params);
+    const { buffer, contentType } = await withTenantContext(request.user!.sub, (db) =>
+      OrderService.getPaymentProofFile(db, request.user!.sub, id),
+    );
+    return reply
+      .header('Content-Type', contentType)
+      .header('Cache-Control', 'no-store')
+      .status(200)
+      .send(buffer);
+  });
+
+  /**
+   * POST /api/v1/orders/:id/approve-payment
+   * Atomically confirms payment, assigns token & receipt, and routes to KDS/Packaging
+   */
+  app.post(
+    '/:id/approve-payment',
+    { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] },
+    async (request, reply) => {
+      const { id } = validateSchema(OrderIdParamSchema, request.params);
+      const order = await withTenantContext(request.user!.sub, (db) =>
+        OrderService.approveQrPayment(db, request.user!.sub, id),
+      );
+      return reply.status(200).send({ order });
+    },
+  );
+
+  /**
+   * POST /api/v1/orders/:id/reject-payment
+   */
+  app.post(
+    '/:id/reject-payment',
+    { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] },
+    async (request, reply) => {
+      const { id } = validateSchema(OrderIdParamSchema, request.params);
+      const result = await withTenantContext(request.user!.sub, (db) =>
+        OrderService.rejectQrPayment(db, request.user!.sub, id),
+      );
+      return reply.status(200).send(result);
+    },
+  );
+
+  /**
+   * POST /api/v1/orders/:id/whatsapp-ready
+   * Marks order ready, persists whatsapp_notified_at, and returns pre-filled wa.me URL
+   */
+  app.post(
+    '/:id/whatsapp-ready',
+    { preHandler: [requireAuth, requireRole('owner', 'cashier', 'packer', 'superadmin')] },
+    async (request, reply) => {
+      const { id } = validateSchema(OrderIdParamSchema, request.params);
+      const result = await withTenantContext(request.user!.sub, (db) =>
+        OrderService.markOrderReadyAndWhatsapp(db, request.user!.sub, id),
+      );
+      return reply.status(200).send(result);
+    },
+  );
+
+  /**
    * GET /api/v1/orders/history
    * Retrieves order history with optional filtering
    */

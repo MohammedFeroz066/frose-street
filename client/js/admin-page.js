@@ -546,10 +546,23 @@
   function buildOverflowMenu(v, badge) {
     const { el } = window.FroseSafeDom;
     const isSuspended = (v.subscriptionStatus || 'active') === 'suspended';
-    const menu = el('div', { class: 'admin-overflow-menu', role: 'menu' }, [
+    const hasQrSelfOrdering = Boolean(v.featureFlags && v.featureFlags.qr_self_ordering);
+    const items = [
       el('button', { type: 'button', class: 'admin-overflow-item', 'data-action': 'qr', 'data-phone': v.phone || '' }, [
         createIcon('qr', 15), el('span', {}, ['Setup QR']),
       ]),
+    ];
+    if (hasQrSelfOrdering && v.publicSlug) {
+      items.push(
+        el('button', { type: 'button', class: 'admin-overflow-item', 'data-action': 'copy-master-qr', 'data-id': v.id }, [
+          createIcon('qr', 15), el('span', {}, ['Copy Master QR Link']),
+        ]),
+        el('button', { type: 'button', class: 'admin-overflow-item', 'data-action': 'download-master-qr', 'data-id': v.id }, [
+          createIcon('qr', 15), el('span', {}, ['Download Master QR PNG']),
+        ]),
+      );
+    }
+    items.push(
       el('button', { type: 'button', class: 'admin-overflow-item', 'data-action': 'ledger', 'data-id': v.id }, [
         createIcon('ledger', 15), el('span', {}, ['Fiscal Ledger']),
       ]),
@@ -571,7 +584,8 @@
       }, [
         createIcon('power', 15), el('span', {}, [isSuspended ? 'Reactivate Stall' : 'Suspend Stall']),
       ]),
-    ]);
+    );
+    const menu = el('div', { class: 'admin-overflow-menu', role: 'menu' }, items);
 
     const trigger = el('button', {
       type: 'button',
@@ -1068,6 +1082,106 @@
     if (shareBtn) shareBtn.onclick = () => sendWhatsAppNotification(stall.id);
   }
 
+  const SAAS_FLAG_KEYS = [
+    'qr_self_ordering',
+    'qr_dine_in_tables',
+    'qr_require_phone_on_entry',
+    'qr_allow_payment_proof',
+    'packaging_whatsapp_ready',
+  ];
+
+  function slugifyStallName(raw) {
+    return String(raw || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'stall';
+  }
+
+  function applyFlagPreset(prefix, preset) {
+    const map = {
+      standard: {
+        qr_self_ordering: false,
+        qr_dine_in_tables: false,
+        qr_require_phone_on_entry: false,
+        qr_allow_payment_proof: false,
+        packaging_whatsapp_ready: false,
+      },
+      qr_parcel: {
+        qr_self_ordering: true,
+        qr_dine_in_tables: false,
+        qr_require_phone_on_entry: true,
+        qr_allow_payment_proof: true,
+        packaging_whatsapp_ready: true,
+      },
+      full_qr: {
+        qr_self_ordering: true,
+        qr_dine_in_tables: true,
+        qr_require_phone_on_entry: true,
+        qr_allow_payment_proof: true,
+        packaging_whatsapp_ready: true,
+      },
+    };
+    writeFlagCheckboxes(prefix, map[preset] || map.standard);
+  }
+
+  function writeFlagCheckboxes(prefix, flags) {
+    const f = flags || {};
+    SAAS_FLAG_KEYS.forEach((key) => {
+      const cb = document.getElementById(`${prefix}-flag-${key}`);
+      if (cb) cb.checked = f[key] === true;
+    });
+  }
+
+  function readFlagCheckboxes(prefix) {
+    const out = {};
+    SAAS_FLAG_KEYS.forEach((key) => {
+      const cb = document.getElementById(`${prefix}-flag-${key}`);
+      out[key] = Boolean(cb && cb.checked);
+    });
+    return out;
+  }
+
+  function getMasterQrUrl(slug) {
+    const clean = slugifyStallName(slug);
+    return `${window.location.origin}/order/${encodeURIComponent(clean)}`;
+  }
+
+  async function copyMasterQrLink(stall) {
+    if (!stall || !stall.publicSlug) {
+      notify('Stall has no public slug configured', 'warning');
+      return;
+    }
+    const url = getMasterQrUrl(stall.publicSlug);
+    try {
+      await navigator.clipboard.writeText(url);
+      notify(`Copied QR link: ${url}`, 'success');
+    } catch (_) {
+      notify(url, 'info');
+    }
+  }
+
+  function downloadMasterQrPng(stall) {
+    if (!stall || !stall.publicSlug) {
+      notify('Stall has no public slug configured', 'warning');
+      return;
+    }
+    if (!window.FroseQrLocal || typeof window.FroseQrLocal.toDataUrl !== 'function') {
+      notify('QR generator not loaded', 'danger');
+      return;
+    }
+    const url = getMasterQrUrl(stall.publicSlug);
+    const dataUrl = window.FroseQrLocal.toDataUrl(url, 320);
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `${stall.publicSlug}-master-qr.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    notify('Master QR PNG downloaded', 'success');
+  }
+
   function openEditStallModal(stallId) {
     const stall = allVendors.find((v) => String(v.id) === String(stallId));
     if (!stall) return;
@@ -1082,6 +1196,13 @@
     document.getElementById('edit-monthly-fee').value = String(Math.round(Number(BigInt(stall.monthlyFeePaise || '49900') / 100n)));
     document.getElementById('edit-gstin').value = stall.gstin || '';
     document.getElementById('edit-fssai').value = stall.fssaiNumber || '';
+    document.getElementById('edit-upi-id').value = stall.upiId || '';
+    const slugInput = document.getElementById('edit-public-slug');
+    const slugPreview = document.getElementById('edit-slug-preview');
+    const resolvedSlug = stall.publicSlug || slugifyStallName(stall.businessName);
+    if (slugInput) slugInput.value = resolvedSlug;
+    if (slugPreview) slugPreview.textContent = `URL: /order/${resolvedSlug}`;
+    writeFlagCheckboxes('edit', stall.featureFlags || {});
     document.getElementById('edit-password').value = '';
     openModal('modal-edit-stall');
   }
@@ -1846,6 +1967,13 @@
           if (stall) window.openStallSetupQR(stall);
         } else if (act === 'ledger') window.openStallAnalytics(id);
         else if (act === 'edit') openEditStallModal(id);
+        else if (act === 'copy-master-qr') {
+          const stall = allVendors.find((v) => String(v.id) === String(id));
+          if (stall) copyMasterQrLink(stall);
+        } else if (act === 'download-master-qr') {
+          const stall = allVendors.find((v) => String(v.id) === String(id));
+          if (stall) downloadMasterQrPng(stall);
+        }
         else if (act === 'menu') openMenuModal(id, actionEl.getAttribute('data-name'));
         else if (act === 'receipt') openReceiptModal(id);
         else if (act === 'toggle-suspend') toggleStallSuspension(id);
@@ -2082,9 +2210,65 @@
       });
     }
 
+    let pageSlugManuallyEdited = false;
+    const pageNameInput = document.getElementById('page-add-stall-name');
+    const pageSlugInput = document.getElementById('page-add-slug');
+    const pageSlugPreview = document.getElementById('page-add-slug-preview');
+    pageNameInput?.addEventListener('input', () => {
+      if (!pageSlugManuallyEdited && pageSlugInput) {
+        const s = slugifyStallName(pageNameInput.value);
+        pageSlugInput.value = pageNameInput.value.trim() ? s : '';
+        if (pageSlugPreview) pageSlugPreview.textContent = `URL: /order/${s}`;
+      }
+    });
+    pageSlugInput?.addEventListener('input', () => {
+      pageSlugManuallyEdited = pageSlugInput.value.trim().length > 0;
+      const s = slugifyStallName(pageSlugInput.value || pageNameInput?.value || 'stall');
+      if (pageSlugPreview) pageSlugPreview.textContent = `URL: /order/${s}`;
+    });
+
+    const editSlugInput = document.getElementById('edit-public-slug');
+    const editSlugPreview = document.getElementById('edit-slug-preview');
+    editSlugInput?.addEventListener('input', () => {
+      const s = slugifyStallName(editSlugInput.value);
+      if (editSlugPreview) editSlugPreview.textContent = `URL: /order/${s}`;
+    });
+
+    document.addEventListener('click', (ev) => {
+      const eyeBtn = ev.target.closest('[data-toggle-eye]');
+      if (eyeBtn) {
+        const inputId = eyeBtn.getAttribute('data-toggle-eye');
+        const inp = inputId ? document.getElementById(inputId) : null;
+        if (inp) {
+          const isPwd = inp.type === 'password';
+          inp.type = isPwd ? 'text' : 'password';
+          eyeBtn.setAttribute('aria-label', isPwd ? 'Hide passphrase' : 'Show passphrase');
+        }
+        return;
+      }
+      const presetBtn = ev.target.closest('[data-preset-target]');
+      if (presetBtn) {
+        const targetPrefix = presetBtn.getAttribute('data-preset-target');
+        const preset = presetBtn.getAttribute('data-preset');
+        if (targetPrefix && preset) applyFlagPreset(targetPrefix, preset);
+        return;
+      }
+      if (ev.target.closest('#btn-edit-copy-master-qr')) {
+        const slug = document.getElementById('edit-public-slug')?.value;
+        copyMasterQrLink({ publicSlug: slugifyStallName(slug) });
+        return;
+      }
+      if (ev.target.closest('#btn-edit-download-master-qr')) {
+        const slug = document.getElementById('edit-public-slug')?.value;
+        downloadMasterQrPng({ publicSlug: slugifyStallName(slug) });
+        return;
+      }
+    });
+
     document.getElementById('form-add-stall-page')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const submitBtn = document.getElementById('btn-submit-add-stall-page');
+      const rawSlug = document.getElementById('page-add-slug')?.value.trim();
       const payload = {
         businessName: document.getElementById('page-add-stall-name').value.trim(),
         ownerName: document.getElementById('page-add-owner-name').value.trim(),
@@ -2096,6 +2280,8 @@
         billingCycle: document.getElementById('page-add-billing-cycle').value,
         initialPaymentStatus: document.getElementById('page-add-initial-status').value,
         upiId: document.getElementById('page-add-upi').value.trim() || undefined,
+        publicSlug: rawSlug ? slugifyStallName(rawSlug) : undefined,
+        featureFlags: readFlagCheckboxes('page-add'),
       };
       if (!payload.businessName || payload.phone.length !== 10 || payload.password.length < 10) {
         notify('Enter valid stall name, 10-digit mobile number, and 10+ char passphrase', 'danger');
@@ -2113,6 +2299,8 @@
         }
         await loadVendors();
         document.getElementById('form-add-stall-page').reset();
+        pageSlugManuallyEdited = false;
+        if (pageSlugPreview) pageSlugPreview.textContent = 'URL: /order/stall';
         notify(`${payload.businessName} provisioned`, 'success');
         switchView('vendors');
         const created = allVendors.find((v) => String(v.phone) === String(payload.phone));
@@ -2181,6 +2369,9 @@
         monthlyFeeRupees: Number(document.getElementById('edit-monthly-fee').value) || 499,
         gstin: document.getElementById('edit-gstin').value.trim() || null,
         fssaiNumber: document.getElementById('edit-fssai').value.trim() || null,
+        upiId: document.getElementById('edit-upi-id')?.value.trim() || null,
+        publicSlug: slugifyStallName(document.getElementById('edit-public-slug')?.value || ''),
+        featureFlags: readFlagCheckboxes('edit'),
       };
       const pwd = document.getElementById('edit-password').value.trim();
       if (pwd) body.password = pwd;

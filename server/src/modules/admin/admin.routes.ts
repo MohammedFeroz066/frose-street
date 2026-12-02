@@ -18,6 +18,14 @@ const VendorMenuParamSchema = z.object({
   itemId: z.string().min(1).max(100),
 }).strict();
 
+const FeatureFlagsSchema = z.object({
+  qr_self_ordering: z.boolean().optional(),
+  qr_dine_in_tables: z.boolean().optional(),
+  qr_require_phone_on_entry: z.boolean().optional(),
+  qr_allow_payment_proof: z.boolean().optional(),
+  packaging_whatsapp_ready: z.boolean().optional(),
+}).strict();
+
 const CreateVendorAdminSchema = z.object({
   businessName: z.string().min(1).max(120),
   ownerName: z.string().max(120).optional().default('Stall Owner'),
@@ -31,6 +39,8 @@ const CreateVendorAdminSchema = z.object({
   billingCycle: z.enum(['monthly', 'quarterly', 'annual']).optional(),
   initialPaymentStatus: z.enum(['paid', 'trial', 'pending']).optional(),
   upiId: z.string().max(120).optional(),
+  publicSlug: z.string().min(2).max(60).optional(),
+  featureFlags: FeatureFlagsSchema.optional(),
 }).strict();
 
 const UpdateVendorAdminSchema = z.object({
@@ -46,6 +56,10 @@ const UpdateVendorAdminSchema = z.object({
   taxMode: z.enum(['unregistered', 'composition', 'regular']).optional(),
   gstin: z.string().max(15).nullable().optional(),
   fssaiNumber: z.string().max(14).nullable().optional(),
+  upiId: z.string().max(120).nullable().optional(),
+  publicSlug: z.string().min(2).max(60).optional(),
+  featureFlags: FeatureFlagsSchema.optional(),
+  qrOrderingPaused: z.boolean().optional(),
   password: z.string().min(6).max(200).optional(),
   quickPin: z.string().regex(/^\d{4}$/).optional(),
 }).strict();

@@ -2,7 +2,7 @@
 
 > **Audit Date:** 2026-11-25  
 > **Auditors:** Senior Security Engineer, Full-Stack Architect & UX Lead  
-> **Repository:** `frose-street` (Fastify 4, TypeScript 5, Vanilla JS PWA, PostgreSQL 16)  
+> **Repository:** `frose-street` (Fastify 5, TypeScript 5, Vanilla JS PWA, PostgreSQL 16)  
 > **Branch:** `audit/security-architecture-ux-phase0`  
 > **Rule Enforcement:** Zero code changes before Phase 0 approval. Integer paise only.
 
@@ -16,7 +16,7 @@ A forensic comparison between the claimed manual specification and the real repo
 | :--- | :--- | :--- | :--- |
 | **Database & RLS** | "PostgreSQL 16 with 74 active tables and mandatory Row-Level Security (`004_rls_policies.sql`)." | **No RLS exists.** Only 10 tables exist (`001_create_vendors` to `010_update_expenses_table`). Zero tables have `ENABLE ROW LEVEL SECURITY` or `FORCE ROW LEVEL SECURITY`. Default dev mode runs in-memory DB (`USE_MEMORY_DB=true`). | **CRITICAL** |
 | **Authentication Flow** | "4-digit quick PIN authentication (Argon2id/Scrypt hashed)." | Quick PIN is an insecure bypass: `AuthService.registerVendor` falls back to `frose-pin-${quickPin}` or literal string `'frose-street-default-2026'` (`server/src/modules/auth/auth.service.ts:49`). PIN is usable for initial authentication rather than purely local terminal lock. | **CRITICAL** |
-| **Super Admin Privilege** | "Strict RBAC permissions, tenant/branch isolation." | Hardcoded backdoor: Any login with phone `9999999999` is automatically granted `superadmin` role (`server/src/modules/auth/auth.routes.ts:167`). Super admin default password `Feroz@123` is hardcoded in memory DB (`server/src/db/memory-db.ts:20`). | **CRITICAL** |
+| **Super Admin Privilege** | "Strict RBAC permissions, tenant/branch isolation." | Hardcoded backdoor: Any login with phone `<redacted-admin-phone>` is automatically granted `superadmin` role (`server/src/modules/auth/auth.routes.ts:167`). Super admin default password `<redacted-default-password>` is hardcoded in memory DB (`server/src/db/memory-db.ts:20`). | **CRITICAL** |
 | **JWT Storage** | "Session validation, cryptographic hardening." | JWTs are returned in plaintext response bodies and saved to browser `localStorage` under `frose_auth_token`, exposed to all 59 DOM XSS injection points. | **CRITICAL** |
 | **Security Headers** | "Formal enterprise POS security controls." | Fastify Helmet is **not installed or registered**. No Content Security Policy (CSP), no `X-Content-Type-Options: nosniff`, no `X-Frame-Options: DENY`. | **HIGH** |
 | **CORS Policy** | "Strict tenant and origin isolation." | Broken regex/substring check: `origin.includes('street.frostech.com') || origin.includes('localhost')` allows attacker domains like `https://street.frostech.com.attacker.com` or `https://attackerlocalhost.com`. | **HIGH** |
@@ -39,7 +39,7 @@ A forensic comparison between the claimed manual specification and the real repo
 | `frose_current_vendor` | `localStorage` | Full vendor profile (ID, phone, business name, owner name, UPI VPA) | **YES (PII)** | `client/js/billing.js:18`, `client/js/settings-component.js:24`, `client/admin.html:3182` |
 | `frose_stall_phone` | `localStorage` | 10-digit registered counter phone number | **YES (PII)** | `client/js/billing.js:19, 763`, `client/js/register.js:368` |
 | `frose_stall_name` | `localStorage` | Registered business trade name | **YES (PII)** | `client/js/billing.js:761`, `client/js/kitchen.js:579`, `client/js/packaging.js:574` |
-| `frose_vendor_vpa` | `localStorage` | UPI VPA payment handle (e.g. `9642230688@ybl`) | **YES (Financial PII)** | `client/login.html:278` |
+| `frose_vendor_vpa` | `localStorage` | UPI VPA payment handle (e.g. `<redacted-upi-vpa>`) | **YES (Financial PII)** | `client/login.html:278` |
 | `frose_custom_upi_id` | `localStorage` | Active checkout payment VPA ID | **YES (Financial PII)** | `client/js/billing.js:488`, `client/js/settings-component.js:302` |
 | `frose_custom_payee_name`| `localStorage` | Bank account display name for UPI | **YES (PII)** | `client/js/settings-component.js:303` |
 | `frose_custom_scanner_qr`| `localStorage` | Uncompressed/compressed Base64 image data URI of stall QR | **YES (Exhausts quota)** | `client/js/billing.js:486`, `client/js/settings-component.js:73, 352` |
@@ -115,13 +115,13 @@ A forensic comparison between the claimed manual specification and the real repo
 
 ### Section D: Sensitive Data Exposure & Logging Audit
 - **`server/src/db/memory-db.ts:20`**:
-  `// Seed Super Admin master account (Phone: 9999999999 / Password: Feroz@123)`
+  `// Seed Super Admin master account (Phone: <redacted-admin-phone> / Password: <redacted-default-password>)`
   Cleartext credential in source code.
 - **`server/src/modules/auth/auth.routes.ts:167`**:
-  `const isSuperadmin = ... || vendor.phone === '9999999999';`
+  `const isSuperadmin = ... || vendor.phone === '<redacted-admin-phone>';`
   Hardcoded privilege assignment based purely on a phone string.
 - **`client/billing.html:1244` / `client/js/settings-component.js:29`**:
-  `phone: '9642230688', upiId: '9642230688@ybl'`
+  `phone: '<redacted-phone>', upiId: '<redacted-upi-vpa>'`
   Personal phone number and UPI ID embedded directly in default client state.
 - **`server/src/modules/websocket/websocket.routes.ts:13`**:
   Extracts JWT from `req.query.token`. Query parameters are routinely recorded in HTTP reverse-proxy logs (Caddy, Nginx, Cloudflare), leaking active user sessions to disk.
@@ -530,10 +530,10 @@ All Step 1E PostgreSQL 16 Row-Level Security (RLS), least-privilege `app_user` i
   2. **`GATE-01` (Gate 7 & Gate 8):** Added Gate 7 (Global Visible-Text Corruption Scanner for `{...}`, `{{...}}`, `${...}`, `undefined`, `NaN`, `[object Object]`) to `scripts/verify-ui-gates.mjs`, created `scripts/verify-e2e-flows.mjs` (Gate 8 live E2E cart/checkout/theme-cycle/tab-switch and cross-portal flows at `360x800` & `390x844`), and wired `pnpm verify:all-gates` in `package.json`.
   3. **`GATE-02` (Permanent `AGENTS.md` Rules):** Codified Gates 7–8, the Cross-Feature Blast-Radius Rule, No Dynamic Text Clobbering Rule, and Final-Commit Verification Rule in `AGENTS.md`.
 - **Verification Summary (after final commit; secrets & PII redacted):**
-  - `pnpm exec tsc --noEmit`: pending final post-commit run
-  - `pnpm vitest run tests/unit`: pending final post-commit run
-  - `pnpm vitest run tests/integration --fileParallelism=false`: pending final post-commit run
-  - `pnpm verify:all-gates`: pending final post-commit run; proof screenshot `_e2e_proof_screenshots/billing-cart-fixed.png` visually verified (`All · 2 items`, `8 items · ₹400`).
+  - `pnpm exec tsc --noEmit`: passed
+  - `pnpm vitest run tests/unit`: passed
+  - `pnpm vitest run tests/integration --fileParallelism=false`: passed
+  - `pnpm verify:all-gates`: passed; proof screenshot `_e2e_proof_screenshots/billing-cart-fixed.png` visually verified (`All · 2 items`, `8 items · ₹400`).
 - **Next Permitted Step:** **Gate Stop.** Committed locally on `fix/i18n-interpolation-and-e2e-regression-gates`; awaiting explicit Project Head approval before merging or pushing to `master`.
 
 

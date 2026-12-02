@@ -6,6 +6,11 @@ import { getIstDateString } from '../../utils/ist-date.js';
 import { LoginSecurityService } from '../auth/login-security.service.js';
 import { SubscriptionService } from '../subscriptions/subscription.service.js';
 import { formatPaiseToInr, sanitizeCsvCell } from '../galla/galla.service.js';
+import {
+  normalizeFeatureFlags,
+  slugifyVendorName,
+  type VendorFeatureFlags,
+} from '../qr/qr-flags.js';
 import { randomUUID } from 'node:crypto';
 
 export interface AdminActorContext {
@@ -25,6 +30,9 @@ export interface CreateVendorAdminInput {
   monthlyFeeRupees?: number;
   billingCycle?: 'monthly' | 'quarterly' | 'annual';
   initialPaymentStatus?: 'paid' | 'trial' | 'pending';
+  upiId?: string;
+  publicSlug?: string;
+  featureFlags?: Partial<VendorFeatureFlags>;
 }
 
 export interface UpdateVendorAdminInput {
@@ -40,6 +48,10 @@ export interface UpdateVendorAdminInput {
   taxMode?: 'unregistered' | 'composition' | 'regular';
   gstin?: string | null;
   fssaiNumber?: string | null;
+  upiId?: string | null;
+  publicSlug?: string;
+  featureFlags?: Partial<VendorFeatureFlags>;
+  qrOrderingPaused?: boolean;
   password?: string;
   quickPin?: string;
 }
@@ -310,6 +322,10 @@ export class AdminService {
         activeDevices: vendorDevs.filter((d) => d.is_active).length,
         lastActivePing: vendorDevs[0]?.last_seen_at || v.updated_at,
         hasQuickPin: !!v.quick_pin_hash,
+        publicSlug: (v as any).public_slug || null,
+        upiId: (v as any).upi_id || null,
+        featureFlags: normalizeFeatureFlags((v as any).feature_flags),
+        qrOrderingPaused: Boolean((v as any).qr_ordering_paused),
         totalOrders: stats.count,
         lifetimeSalesPaise: stats.totalPaise.toString(),
         createdAt: v.created_at,
@@ -444,6 +460,10 @@ export class AdminService {
         fssaiNumber: (vendor as any).fssai_number || null,
         gstRateBps: (vendor as any).gst_rate_bps ?? 0,
         stallAddress: (vendor as any).stall_address || null,
+        publicSlug: (vendor as any).public_slug || null,
+        upiId: (vendor as any).upi_id || null,
+        featureFlags: normalizeFeatureFlags((vendor as any).feature_flags),
+        qrOrderingPaused: Boolean((vendor as any).qr_ordering_paused),
         createdAt: vendor.created_at,
         updatedAt: vendor.updated_at,
       },
@@ -522,6 +542,37 @@ export class AdminService {
 
     const vendorId = randomUUID();
 
+    // Resolve unique public_slug
+    let publicSlug = input.publicSlug ? slugifyVendorName(input.publicSlug) : slugifyVendorName(input.businessName);
+    if (input.publicSlug) {
+      const slugConflict = await db
+        .selectFrom('vendors')
+        .select('id')
+        .where('public_slug', '=', publicSlug)
+        .executeTakeFirst();
+      if (slugConflict) {
+        throw AppError.conflict('This public QR slug is already in use', 'DUPLICATE_SLUG');
+      }
+    } else {
+      const baseSlug = publicSlug;
+      let suffix = 2;
+      while (true) {
+        const slugConflict = await db
+          .selectFrom('vendors')
+          .select('id')
+          .where('public_slug', '=', publicSlug)
+          .executeTakeFirst();
+        if (!slugConflict) break;
+        publicSlug = `${baseSlug.slice(0, 42)}-${suffix++}`;
+      }
+    }
+
+    const trimmedUpiId = input.upiId && input.upiId.trim().length >= 3 ? input.upiId.trim() : null;
+    const upiIdsJson = trimmedUpiId
+      ? JSON.stringify([{ id: randomUUID(), upiId: trimmedUpiId, label: null, isDefault: true }])
+      : '[]';
+    const featureFlags = normalizeFeatureFlags(input.featureFlags);
+
     const newVendor = await db
       .insertInto('vendors')
       .values({
@@ -539,6 +590,12 @@ export class AdminService {
         token_reset_date: getIstDateString(),
         password_hash: passwordHash,
         quick_pin_hash: pinHash,
+        upi_id: trimmedUpiId,
+        upi_ids_json: upiIdsJson,
+        payee_name: trimmedUpiId ? input.businessName.trim().slice(0, 120) : null,
+        public_slug: publicSlug,
+        feature_flags: featureFlags,
+        qr_ordering_paused: false,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -618,6 +675,26 @@ export class AdminService {
     if (input.taxMode) updates.tax_mode = input.taxMode;
     if (input.gstin !== undefined) updates.gstin = input.gstin ? input.gstin.trim().toUpperCase() : null;
     if (input.fssaiNumber !== undefined) updates.fssai_number = input.fssaiNumber ? input.fssaiNumber.trim() : null;
+    if (input.upiId !== undefined) updates.upi_id = input.upiId ? input.upiId.trim() : null;
+    if (input.publicSlug !== undefined) {
+      const nextSlug = slugifyVendorName(input.publicSlug);
+      const slugConflict = await db
+        .selectFrom('vendors')
+        .select('id')
+        .where('public_slug', '=', nextSlug)
+        .executeTakeFirst();
+      if (slugConflict && slugConflict.id !== vendorId) {
+        throw AppError.conflict('This public QR slug is already in use', 'DUPLICATE_SLUG');
+      }
+      updates.public_slug = nextSlug;
+    }
+    if (input.featureFlags !== undefined) {
+      const existingFlags = normalizeFeatureFlags((vendor as any).feature_flags);
+      updates.feature_flags = normalizeFeatureFlags({ ...existingFlags, ...input.featureFlags });
+    }
+    if (input.qrOrderingPaused !== undefined) {
+      updates.qr_ordering_paused = Boolean(input.qrOrderingPaused);
+    }
 
     if (input.subscriptionStatus === 'suspended') {
       updates.suspended_reason = input.suspendedReason?.trim() || 'Suspended by Super Admin';

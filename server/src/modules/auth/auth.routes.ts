@@ -7,6 +7,7 @@ import { withTenantContext } from '../../db/rls-context.js';
 import { loadConfig } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
 import { PaymentService } from '../payments/payment.service.js';
+import { normalizeFeatureFlags } from '../qr/qr-flags.js';
 import {
   RegisterSchema,
   RegisterStallSchema,
@@ -106,6 +107,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         edition: vendor.edition,
         subscriptionStatus: vendor.subscription_status,
         subscriptionExpiresAt: vendor.subscription_expires_at,
+        publicSlug: (vendor as any).public_slug ?? null,
+        featureFlags: normalizeFeatureFlags((vendor as any).feature_flags),
         ...formatVendorCompliance(vendor),
       },
     });
@@ -167,6 +170,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           id: vendor.id,
           phone: vendor.phone,
           businessName: vendor.business_name,
+          publicSlug: (vendor as any).public_slug ?? null,
+          featureFlags: normalizeFeatureFlags((vendor as any).feature_flags),
           ownerName: vendor.owner_name,
           businessType: vendor.business_type,
           edition: vendor.edition,
@@ -525,6 +530,9 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       upiId: vendor.upi_id ?? PaymentService.getVendorVpa(vendor.id) ?? null,
       upiIds: parseVendorUpiIds(vendor.upi_ids_json, vendor.upi_id ?? PaymentService.getVendorVpa(vendor.id) ?? null),
       payeeName: vendor.payee_name ?? null,
+      publicSlug: vendor.public_slug ?? null,
+      featureFlags: normalizeFeatureFlags(vendor.feature_flags),
+      qrOrderingPaused: Boolean(vendor.qr_ordering_paused),
       ...formatVendorCompliance(vendor),
       role: request.user!.role,
     });
@@ -558,6 +566,9 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         hasOwnerPin: !!updated.owner_pin_hash,
         upiId: updated.upi_id ?? PaymentService.getVendorVpa(updated.id) ?? null,
         upiIds: parseVendorUpiIds(updated.upi_ids_json, updated.upi_id ?? PaymentService.getVendorVpa(updated.id) ?? null),
+        publicSlug: updated.public_slug ?? null,
+        featureFlags: normalizeFeatureFlags(updated.feature_flags),
+        qrOrderingPaused: Boolean(updated.qr_ordering_paused),
         payeeName: updated.payee_name ?? null,
         ...formatVendorCompliance(updated),
       },

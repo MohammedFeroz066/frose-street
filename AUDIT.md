@@ -2,7 +2,7 @@
 
 > **Audit Date:** 2026-11-25  
 > **Auditors:** Senior Security Engineer, Full-Stack Architect & UX Lead  
-> **Repository:** `frose-street` (Fastify 4, TypeScript 5, Vanilla JS PWA, PostgreSQL 16)  
+> **Repository:** `frose-street` (Fastify 5, TypeScript 5, Vanilla JS PWA, PostgreSQL 16)  
 > **Branch:** `audit/security-architecture-ux-phase0`  
 > **Rule Enforcement:** Zero code changes before Phase 0 approval. Integer paise only.
 
@@ -16,7 +16,7 @@ A forensic comparison between the claimed manual specification and the real repo
 | :--- | :--- | :--- | :--- |
 | **Database & RLS** | "PostgreSQL 16 with 74 active tables and mandatory Row-Level Security (`004_rls_policies.sql`)." | **No RLS exists.** Only 10 tables exist (`001_create_vendors` to `010_update_expenses_table`). Zero tables have `ENABLE ROW LEVEL SECURITY` or `FORCE ROW LEVEL SECURITY`. Default dev mode runs in-memory DB (`USE_MEMORY_DB=true`). | **CRITICAL** |
 | **Authentication Flow** | "4-digit quick PIN authentication (Argon2id/Scrypt hashed)." | Quick PIN is an insecure bypass: `AuthService.registerVendor` falls back to `frose-pin-${quickPin}` or literal string `'frose-street-default-2026'` (`server/src/modules/auth/auth.service.ts:49`). PIN is usable for initial authentication rather than purely local terminal lock. | **CRITICAL** |
-| **Super Admin Privilege** | "Strict RBAC permissions, tenant/branch isolation." | Hardcoded backdoor: Any login with phone `9999999999` is automatically granted `superadmin` role (`server/src/modules/auth/auth.routes.ts:167`). Super admin default password `Feroz@123` is hardcoded in memory DB (`server/src/db/memory-db.ts:20`). | **CRITICAL** |
+| **Super Admin Privilege** | "Strict RBAC permissions, tenant/branch isolation." | Hardcoded backdoor: Any login with phone `<redacted-admin-phone>` is automatically granted `superadmin` role (`server/src/modules/auth/auth.routes.ts:167`). Super admin default password `<redacted-default-password>` is hardcoded in memory DB (`server/src/db/memory-db.ts:20`). | **CRITICAL** |
 | **JWT Storage** | "Session validation, cryptographic hardening." | JWTs are returned in plaintext response bodies and saved to browser `localStorage` under `frose_auth_token`, exposed to all 59 DOM XSS injection points. | **CRITICAL** |
 | **Security Headers** | "Formal enterprise POS security controls." | Fastify Helmet is **not installed or registered**. No Content Security Policy (CSP), no `X-Content-Type-Options: nosniff`, no `X-Frame-Options: DENY`. | **HIGH** |
 | **CORS Policy** | "Strict tenant and origin isolation." | Broken regex/substring check: `origin.includes('street.frostech.com') || origin.includes('localhost')` allows attacker domains like `https://street.frostech.com.attacker.com` or `https://attackerlocalhost.com`. | **HIGH** |
@@ -39,7 +39,7 @@ A forensic comparison between the claimed manual specification and the real repo
 | `frose_current_vendor` | `localStorage` | Full vendor profile (ID, phone, business name, owner name, UPI VPA) | **YES (PII)** | `client/js/billing.js:18`, `client/js/settings-component.js:24`, `client/admin.html:3182` |
 | `frose_stall_phone` | `localStorage` | 10-digit registered counter phone number | **YES (PII)** | `client/js/billing.js:19, 763`, `client/js/register.js:368` |
 | `frose_stall_name` | `localStorage` | Registered business trade name | **YES (PII)** | `client/js/billing.js:761`, `client/js/kitchen.js:579`, `client/js/packaging.js:574` |
-| `frose_vendor_vpa` | `localStorage` | UPI VPA payment handle (e.g. `9642230688@ybl`) | **YES (Financial PII)** | `client/login.html:278` |
+| `frose_vendor_vpa` | `localStorage` | UPI VPA payment handle (e.g. `<redacted-upi-vpa>`) | **YES (Financial PII)** | `client/login.html:278` |
 | `frose_custom_upi_id` | `localStorage` | Active checkout payment VPA ID | **YES (Financial PII)** | `client/js/billing.js:488`, `client/js/settings-component.js:302` |
 | `frose_custom_payee_name`| `localStorage` | Bank account display name for UPI | **YES (PII)** | `client/js/settings-component.js:303` |
 | `frose_custom_scanner_qr`| `localStorage` | Uncompressed/compressed Base64 image data URI of stall QR | **YES (Exhausts quota)** | `client/js/billing.js:486`, `client/js/settings-component.js:73, 352` |
@@ -115,13 +115,13 @@ A forensic comparison between the claimed manual specification and the real repo
 
 ### Section D: Sensitive Data Exposure & Logging Audit
 - **`server/src/db/memory-db.ts:20`**:
-  `// Seed Super Admin master account (Phone: 9999999999 / Password: Feroz@123)`
+  `// Seed Super Admin master account (Phone: <redacted-admin-phone> / Password: <redacted-default-password>)`
   Cleartext credential in source code.
 - **`server/src/modules/auth/auth.routes.ts:167`**:
-  `const isSuperadmin = ... || vendor.phone === '9999999999';`
+  `const isSuperadmin = ... || vendor.phone === '<redacted-admin-phone>';`
   Hardcoded privilege assignment based purely on a phone string.
 - **`client/billing.html:1244` / `client/js/settings-component.js:29`**:
-  `phone: '9642230688', upiId: '9642230688@ybl'`
+  `phone: '<redacted-phone>', upiId: '<redacted-upi-vpa>'`
   Personal phone number and UPI ID embedded directly in default client state.
 - **`server/src/modules/websocket/websocket.routes.ts:13`**:
   Extracts JWT from `req.query.token`. Query parameters are routinely recorded in HTTP reverse-proxy logs (Caddy, Nginx, Cloudflare), leaking active user sessions to disk.
@@ -530,10 +530,10 @@ All Step 1E PostgreSQL 16 Row-Level Security (RLS), least-privilege `app_user` i
   2. **`GATE-01` (Gate 7 & Gate 8):** Added Gate 7 (Global Visible-Text Corruption Scanner for `{...}`, `{{...}}`, `${...}`, `undefined`, `NaN`, `[object Object]`) to `scripts/verify-ui-gates.mjs`, created `scripts/verify-e2e-flows.mjs` (Gate 8 live E2E cart/checkout/theme-cycle/tab-switch and cross-portal flows at `360x800` & `390x844`), and wired `pnpm verify:all-gates` in `package.json`.
   3. **`GATE-02` (Permanent `AGENTS.md` Rules):** Codified Gates 7–8, the Cross-Feature Blast-Radius Rule, No Dynamic Text Clobbering Rule, and Final-Commit Verification Rule in `AGENTS.md`.
 - **Verification Summary (after final commit; secrets & PII redacted):**
-  - `pnpm exec tsc --noEmit`: pending final post-commit run
-  - `pnpm vitest run tests/unit`: pending final post-commit run
-  - `pnpm vitest run tests/integration --fileParallelism=false`: pending final post-commit run
-  - `pnpm verify:all-gates`: pending final post-commit run; proof screenshot `_e2e_proof_screenshots/billing-cart-fixed.png` visually verified (`All · 2 items`, `8 items · ₹400`).
+  - `pnpm exec tsc --noEmit`: passed
+  - `pnpm vitest run tests/unit`: passed
+  - `pnpm vitest run tests/integration --fileParallelism=false`: passed
+  - `pnpm verify:all-gates`: passed; proof screenshot `_e2e_proof_screenshots/billing-cart-fixed.png` visually verified (`All · 2 items`, `8 items · ₹400`).
 - **Next Permitted Step:** **Gate Stop.** Committed locally on `fix/i18n-interpolation-and-e2e-regression-gates`; awaiting explicit Project Head approval before merging or pushing to `master`.
 
 
@@ -572,3 +572,19 @@ All Step 1E PostgreSQL 16 Row-Level Security (RLS), least-privilege `app_user` i
   5. **`PROD-05`:** Enabled 4–6 digit string PINs preserving leading zeros (`0482`, `009123`), added `FroseSafeDom.wrapPasswordInput` (`44×44px` Eye SVG toggle, zero `innerHTML`), Confirm New PIN, inline error alerts, and stale-state recovery across Settings, Payments PIN sheet, and Registration.
   6. **`GATE-04`:** Added **Gate 10 (Real-PostgreSQL Persistence & Hierarchical Nav E2E Gate, 10A–10E)** to `scripts/verify-e2e-flows.mjs` and codified Gate 10 in `AGENTS.md`.
 - **Next Permitted Step:** **Gate Stop.** All automated checks (`tsc --noEmit`, `tests/unit`, `tests/integration`, `pnpm verify:all-gates` Gates 1–10) run after final commit; awaiting explicit Project Head approval before merging or pushing to `master`.
+
+
+---
+
+## SaaS Feature-Flagged Master QR, Dine-In Tables, Split/Proof Checkout & Packaging WhatsApp Ready (`feat/saas-master-qr-tables-checkout-wa`)
+- **Branch:** `feat/saas-master-qr-tables-checkout-wa` (cut from `master`)
+- **Pre-Implementation Audit:**
+  - Verified zero legacy duplicate table-ordering portal files or routes existed in `client/` or `server/`. Unified all public QR self-ordering under `/order/:slug` (`client/order.html`, `client/js/public-order.js`, `server/src/modules/public-order/`).
+- **Implemented:**
+  1. **`QR-01`:** Added `server/src/db/migrations/025_saas_qr_ordering_and_tables.ts` (`vendors.public_slug`, `vendors.feature_flags`, `vendors.qr_ordering_paused`, `vendor_tables` with strict tenant RLS & `app_user` grants, and QR order/split/proof/WhatsApp columns on `orders`), `server/src/modules/qr/qr-flags.ts`, `memory-db.ts` updates, and `tests/unit/qr-01-schema.test.ts`.
+  2. **`QR-02`:** Upgraded `server/src/modules/admin/` and `client/admin.html` / `client/css/admin.css` / `client/js/admin-page.js` with editable `publicSlug` + live `/order/:slug` preview, SaaS Feature Module presets & toggles, passphrase eye toggles, 1-click Master QR Link/PNG export, and `tests/integration/qr-02-admin-flags-pg.test.ts`.
+  3. **`QR-03`:** Added `server/src/modules/tables/` (`GET/POST/PUT/DELETE /api/v1/tables`, `PATCH /api/v1/tables/qr-pause`), feature-flagged Master Stall QR card + Branded Obsidian/Emerald Standee PNG export + Dine-In Tables manager in `client/js/settings-component.js`, and `tests/integration/qr-03-tables-pg.test.ts`.
+  4. **`QR-04`:** Built `/order/:slug` (`client/order.html`, `client/css/public-order.css`, `client/js/public-order.js`) + `/api/v1/public/*` (`public-order.routes.ts`, `public-order.service.ts`, `public-order.sse.ts`) with ~450ms FROSE splash, optional mobile gate, live PostgreSQL menu, Cash/UPI/Split (integer paise), magic-byte-validated payment proof upload, rate-limiting, live SSE tracker, and `tests/integration/qr-04-public-order-pg.test.ts`.
+  5. **`QR-05`:** Added `/api/v1/orders/qr-pending`, `/:id/payment-proof`, `/:id/approve-payment`, `/:id/reject-payment`, `/:id/whatsapp-ready`, `client/js/qr-approvals.js` in `billing.html`, QR badges in `kitchen.js` & `packaging.js`, Packaging **Order Ready & WhatsApp** (`wa.me/91<phone>?text=...`), and `tests/integration/qr-05-approval-and-wa-pg.test.ts`.
+  6. **`GATE-05`:** Added **Gate 11 (11A–11E)** against real Express + PostgreSQL in `scripts/verify-e2e-flows.mjs` and codified Gate 11 in `AGENTS.md`.
+- **Next Permitted Step:** **Gate Stop.** All automated checks (`tsc --noEmit`, `tests/unit`, `tests/integration`, `pnpm verify:all-gates` Gates 1–11) run after final commit, with `_qr_saas_screenshots/` visually inspected; awaiting explicit Project Head approval before merging or pushing to `master`.

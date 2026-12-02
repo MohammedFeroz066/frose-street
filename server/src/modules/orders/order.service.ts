@@ -12,6 +12,11 @@ import {
 } from '../../utils/ist-date.js';
 import { calculateOrderTax, type VendorTaxMode } from '../../utils/tax-calculator.js';
 import { parseVariantsJson } from '../menu/menu.service.js';
+import { broadcastPublicOrderUpdate } from '../public-order/public-order.sse.js';
+import { formatPublicOrderSnapshot, getProofsRootDir } from '../public-order/public-order.service.js';
+import { toTenDigitIndianPhone } from '../qr/qr-flags.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 export interface CreateOrderItemInput {
   menuItemId: string;
@@ -802,6 +807,20 @@ export class OrderService {
     // Broadcast status change in real time to connected screens
     WebSocketHub.broadcast(vendorId, 'order:status_changed', result);
 
+    if ((order as any).public_tracking_token) {
+      try {
+        const vendor = await db.selectFrom('vendors').select('business_name').where('id', '=', vendorId).executeTakeFirst();
+        const items = await db.selectFrom('order_items').selectAll().where('order_id', '=', orderId).execute();
+        const updatedOrder = { ...order, order_status: newStatus, ready_at: now };
+        broadcastPublicOrderUpdate(
+          (order as any).public_tracking_token,
+          { order: formatPublicOrderSnapshot(updatedOrder, items, vendor?.business_name || 'FROSE Stall') },
+        );
+      } catch {
+        // Non-fatal SSE broadcast
+      }
+    }
+
     return result;
   }
 
@@ -956,13 +975,16 @@ export class OrderService {
       itemsByOrderId.get(item.order_id)!.push(formatOrderItemRow(item));
     }
 
-    const formattedOrders = orders.map((o) => {
+    const formattedOrders = orders
+      .filter((o: any) => o.payment_approval_status !== 'AWAITING_PAYMENT_APPROVAL' && o.payment_approval_status !== 'REJECTED')
+      .map((o: any) => {
       const pay = resolveOrderPaymentAmounts(o);
       const orderItems = itemsByOrderId.get(o.id) || [];
       return {
         id: o.id,
         tokenNo: o.token_no,
         tokenDisplay: `#${o.token_no}`,
+        receiptNumber: o.receipt_number ?? null,
         totalPaise: Number(o.total_paise),
         totalRupees: Number(o.total_paise) / 100,
         paymentMethod: o.payment_method,
@@ -970,7 +992,11 @@ export class OrderService {
         upiPaise: pay.upiPaise,
         orderStatus: o.order_status,
         orderType: normalizeOrderType(o.order_type, o.notes),
+        orderSource: o.order_source || 'COUNTER',
+        tableLabel: o.table_label || null,
         customerName: o.customer_name,
+        customerPhone: o.customer_phone || null,
+        whatsappNotifiedAt: o.whatsapp_notified_at || null,
         notes: o.notes,
         editedAt: o.edited_at ?? null,
         editNote: o.edit_note ?? null,
@@ -1129,6 +1155,9 @@ export class OrderService {
     let voidCount = 0;
 
     for (const o of filteredOrders) {
+      if ((o as any).payment_approval_status === 'AWAITING_PAYMENT_APPROVAL' || (o as any).payment_approval_status === 'REJECTED') {
+        continue;
+      }
       if (o.order_status === 'cancelled') {
         voidCount++;
         continue;
@@ -1183,6 +1212,302 @@ export class OrderService {
           createdAt: o.created_at,
         };
       }),
+    };
+  }
+
+  /**
+   * Lists QR self-orders awaiting counter payment confirmation
+   */
+  static async listPendingQrOrders(db: Kysely<Database>, vendorId: string) {
+    const orders = await db
+      .selectFrom('orders')
+      .selectAll()
+      .where('vendor_id', '=', vendorId)
+      .where('payment_approval_status', '=', 'AWAITING_PAYMENT_APPROVAL')
+      .orderBy('created_at', 'asc')
+      .execute();
+
+    const orderIds = orders.map((o) => o.id);
+    const items = orderIds.length > 0
+      ? await db.selectFrom('order_items').selectAll().where('order_id', 'in', orderIds).execute()
+      : [];
+
+    const itemsByOrder = new Map<string, any[]>();
+    for (const it of items) {
+      if (!itemsByOrder.has(it.order_id)) itemsByOrder.set(it.order_id, []);
+      itemsByOrder.get(it.order_id)!.push(formatOrderItemRow(it));
+    }
+
+    return orders.map((o: any) => ({
+      id: o.id,
+      orderSource: o.order_source || 'QR_PARCEL',
+      tableLabel: o.table_label || null,
+      customerPhone: o.customer_phone || null,
+      paymentMethod: o.payment_method,
+      totalPaise: Number(o.total_paise || 0),
+      paymentSplitCashPaise: Number(o.payment_split_cash_paise ?? o.cash_paise ?? 0),
+      paymentSplitUpiPaise: Number(o.payment_split_upi_paise ?? o.upi_paise ?? 0),
+      hasProof: Boolean(o.payment_proof_path),
+      paymentApprovalStatus: o.payment_approval_status,
+      items: itemsByOrder.get(o.id) || [],
+      createdAt: o.created_at,
+    }));
+  }
+
+  /**
+   * Reads tenant-owned payment proof image safely from disk
+   */
+  static async getPaymentProofFile(db: Kysely<Database>, vendorId: string, orderId: string) {
+    const order = await db
+      .selectFrom('orders')
+      .selectAll()
+      .where('id', '=', orderId)
+      .where('vendor_id', '=', vendorId)
+      .executeTakeFirst();
+
+    if (!order || !(order as any).payment_proof_path) {
+      throw AppError.notFound('Payment proof not found', 'PROOF_NOT_FOUND');
+    }
+
+    const relPath = String((order as any).payment_proof_path);
+    const rootDir = getProofsRootDir();
+    const resolved = path.resolve(rootDir, relPath);
+    if (!resolved.startsWith(rootDir + path.sep) || !fs.existsSync(resolved)) {
+      throw AppError.notFound('Payment proof file missing', 'PROOF_NOT_FOUND');
+    }
+
+    const ext = path.extname(resolved).toLowerCase();
+    const contentType = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    return { buffer: fs.readFileSync(resolved), contentType };
+  }
+
+  /**
+   * Atomically approves a QR order's payment, assigns sequential token & receipt,
+   * dispatches to Kitchen/Packaging, and pushes live SSE confirmation to customer.
+   */
+  static async approveQrPayment(db: Kysely<Database>, vendorId: string, orderId: string) {
+    const isRealPg = process.env.USE_MEMORY_DB !== 'true';
+    const vendor = isRealPg
+      ? await db.selectFrom('vendors').selectAll().where('id', '=', vendorId).forUpdate().executeTakeFirst()
+      : await db.selectFrom('vendors').selectAll().where('id', '=', vendorId).executeTakeFirst();
+
+    if (!vendor) throw AppError.notFound('Vendor not found', 'VENDOR_NOT_FOUND');
+
+    const order = await db
+      .selectFrom('orders')
+      .selectAll()
+      .where('id', '=', orderId)
+      .where('vendor_id', '=', vendorId)
+      .executeTakeFirst();
+
+    if (!order) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
+    if ((order as any).payment_approval_status !== 'AWAITING_PAYMENT_APPROVAL') {
+      throw AppError.badRequest('Order is not awaiting payment approval', 'INVALID_APPROVAL_STATE');
+    }
+
+    const todayDateString = getIstDateString();
+    let nextToken = 1;
+    if (isRealPg) {
+      const updatedVendor = await sql<{ daily_token_counter: number }>`
+        UPDATE vendors
+        SET
+          daily_token_counter = CASE
+            WHEN token_reset_date = ${todayDateString}::date THEN daily_token_counter + 1
+            ELSE 1
+          END,
+          token_reset_date = ${todayDateString}::date
+        WHERE id = ${vendorId}
+        RETURNING daily_token_counter
+      `.execute(db);
+      nextToken = Number(updatedVendor.rows[0]?.daily_token_counter ?? 1);
+    } else {
+      const lastResetDate = normalizeDateColumnString(vendor.token_reset_date);
+      nextToken = lastResetDate === todayDateString ? (vendor.daily_token_counter || 0) + 1 : 1;
+      await db
+        .updateTable('vendors')
+        .set({ daily_token_counter: nextToken, token_reset_date: todayDateString })
+        .where('id', '=', vendorId)
+        .execute();
+    }
+
+    const fyCode = getIndianFinancialYearCode(new Date());
+    const receiptPrefix = `FS-${fyCode}-`;
+    let nextReceiptSeq = 1;
+    if (isRealPg) {
+      const seqRes = await sql<{ max_seq: number }>`
+        SELECT COALESCE(MAX(CAST(SPLIT_PART(receipt_number, '-', 3) AS INTEGER)), 0) AS max_seq
+        FROM orders
+        WHERE vendor_id = ${vendorId}
+          AND receipt_number LIKE ${receiptPrefix + '%'}
+      `.execute(db);
+      nextReceiptSeq = Number(seqRes.rows[0]?.max_seq ?? 0) + 1;
+    }
+    const receiptNumber = formatReceiptNumber(fyCode, nextReceiptSeq);
+    const nowIso = new Date().toISOString();
+
+    const updated = await db
+      .updateTable('orders')
+      .set({
+        token_no: nextToken,
+        receipt_number: receiptNumber,
+        payment_status: 'paid',
+        order_status: 'preparing',
+        payment_approval_status: 'APPROVED',
+        payment_approved_at: nowIso,
+        updated_at: nowIso,
+      } as any)
+      .where('id', '=', orderId)
+      .where('vendor_id', '=', vendorId)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    const items = await db.selectFrom('order_items').selectAll().where('order_id', '=', orderId).execute();
+    const formattedItems = items.map(formatOrderItemRow);
+
+    if ((updated as any).public_tracking_token) {
+      broadcastPublicOrderUpdate((updated as any).public_tracking_token, {
+        order: formatPublicOrderSnapshot(updated, items, vendor.business_name),
+      });
+    }
+
+    WebSocketHub.broadcast(vendorId, 'order:created', {
+      id: updated.id,
+      tokenNo: nextToken,
+      receiptNumber,
+      orderStatus: 'preparing',
+      orderSource: (updated as any).order_source || 'QR_PARCEL',
+      tableLabel: (updated as any).table_label || null,
+      items: formattedItems,
+    });
+    WebSocketHub.broadcast(vendorId, 'qr:order_approved', { id: updated.id, tokenNo: nextToken });
+
+    return {
+      id: updated.id,
+      tokenNo: nextToken,
+      receiptNumber,
+      paymentApprovalStatus: 'APPROVED',
+      orderStatus: 'preparing',
+      items: formattedItems,
+    };
+  }
+
+  /**
+   * Rejects an unapproved QR order so it never enters Kitchen/Packaging/Revenue
+   */
+  static async rejectQrPayment(db: Kysely<Database>, vendorId: string, orderId: string) {
+    const order = await db
+      .selectFrom('orders')
+      .selectAll()
+      .where('id', '=', orderId)
+      .where('vendor_id', '=', vendorId)
+      .executeTakeFirst();
+
+    if (!order) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
+
+    const nowIso = new Date().toISOString();
+    const updated = await db
+      .updateTable('orders')
+      .set({
+        payment_approval_status: 'REJECTED',
+        order_status: 'cancelled',
+        cancel_reason: 'Payment not confirmed at counter',
+        updated_at: nowIso,
+      } as any)
+      .where('id', '=', orderId)
+      .where('vendor_id', '=', vendorId)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    if ((updated as any).public_tracking_token) {
+      const vendor = await db.selectFrom('vendors').select('business_name').where('id', '=', vendorId).executeTakeFirst();
+      const items = await db.selectFrom('order_items').selectAll().where('order_id', '=', orderId).execute();
+      broadcastPublicOrderUpdate((updated as any).public_tracking_token, {
+        order: formatPublicOrderSnapshot(updated, items, vendor?.business_name || 'FROSE Stall'),
+      });
+    }
+    WebSocketHub.broadcast(vendorId, 'qr:order_rejected', { id: updated.id });
+    return { id: updated.id, paymentApprovalStatus: 'REJECTED' };
+  }
+
+  /**
+   * Marks order READY (firing customer SSE alert), records whatsapp_notified_at,
+   * and returns the pre-filled https://wa.me/91<10-digit>?text=... URL.
+   */
+  static async markOrderReadyAndWhatsapp(db: Kysely<Database>, vendorId: string, orderId: string) {
+    const vendor = await db.selectFrom('vendors').selectAll().where('id', '=', vendorId).executeTakeFirst();
+    if (!vendor) throw AppError.notFound('Vendor not found', 'VENDOR_NOT_FOUND');
+
+    const order = await db
+      .selectFrom('orders')
+      .selectAll()
+      .where('id', '=', orderId)
+      .where('vendor_id', '=', vendorId)
+      .executeTakeFirst();
+
+    if (!order) throw AppError.notFound('Order not found', 'ORDER_NOT_FOUND');
+
+    const tenDigit = toTenDigitIndianPhone(order.customer_phone);
+    if (!tenDigit) {
+      throw AppError.badRequest('Order does not have a valid 10-digit customer phone number', 'MISSING_CUSTOMER_PHONE');
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextStatus = order.order_status === 'served' ? 'served' : 'ready';
+
+    const updated = await db
+      .updateTable('orders')
+      .set({
+        order_status: nextStatus,
+        ready_at: order.ready_at || nowIso,
+        whatsapp_notified_at: nowIso,
+        updated_at: nowIso,
+      } as any)
+      .where('id', '=', orderId)
+      .where('vendor_id', '=', vendorId)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    const items = await db.selectFrom('order_items').selectAll().where('order_id', '=', orderId).execute();
+
+    if ((updated as any).public_tracking_token) {
+      broadcastPublicOrderUpdate((updated as any).public_tracking_token, {
+        order: formatPublicOrderSnapshot(updated, items, vendor.business_name),
+      });
+    }
+
+    WebSocketHub.broadcast(vendorId, 'order:status_changed', {
+      id: updated.id,
+      tokenNo: updated.token_no,
+      previousStatus: order.order_status,
+      newStatus: nextStatus,
+      whatsappNotifiedAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    const sourceTag =
+      (updated as any).order_source === 'QR_DINE_IN' && (updated as any).table_label
+        ? `Dine-In (${(updated as any).table_label})`
+        : 'Parcel / Takeaway';
+    const itemLines = items.map((i) => `• ${i.quantity} × ${i.item_name}`).join('\n');
+    const receiptPart = updated.receipt_number ? `Receipt: ${updated.receipt_number}\n` : '';
+    const msg =
+      `*${vendor.business_name}*\n` +
+      `Token: #${updated.token_no} (${sourceTag})\n` +
+      receiptPart +
+      `\n${itemLines}\n\n` +
+      `Your order is ready! Please collect it from the counter.`;
+
+    const whatsappUrl = `https://wa.me/91${tenDigit}?text=${encodeURIComponent(msg)}`;
+
+    return {
+      whatsappUrl,
+      order: {
+        id: updated.id,
+        tokenNo: updated.token_no,
+        receiptNumber: updated.receipt_number || null,
+        orderStatus: updated.order_status,
+        whatsappNotifiedAt: nowIso,
+      },
     };
   }
 }

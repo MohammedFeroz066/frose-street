@@ -336,7 +336,11 @@
               ? el('span', { class: 'kds-progress-pill' + (readyItemsCount === totalItems ? ' is-complete' : '') }, `${readyItemsCount}/${totalItems} Ready`)
               : null,
             el('span', { class: `kds-tag kds-tag-type ${isTakeaway ? 'tag-takeaway' : 'tag-dinein'}` },
-              isTakeaway ? tr('kds.parcel', null, 'PARCEL') : tr('kds.dine_in', null, 'DINE-IN')
+              order.orderSource === 'QR_DINE_IN'
+                ? `${(order.tableLabel || 'TABLE').toUpperCase()} (QR)`
+                : (order.orderSource === 'QR_PARCEL'
+                    ? 'PARCEL (QR)'
+                    : (isTakeaway ? tr('kds.parcel', null, 'PARCEL') : tr('kds.dine_in', null, 'DINE-IN')))
             ),
             order.editedAt ? el('span', { class: 'kds-tag kds-tag-edited' }, tr('kds.edited', null, 'EDITED')) : null,
             el('span', { class: `kds-tag kds-tag-timer ${timerClass}`, id: `timer-${order.id}` }, `${timeDisplay} (${ageLabel})`),

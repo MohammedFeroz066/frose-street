@@ -188,6 +188,57 @@
     return el('span', { class: 'pack-pay-badge pay-collect' }, 'COLLECT CASH');
   }
 
+  function isWhatsappReadyEnabled() {
+    try {
+      const v = JSON.parse(localStorage.getItem('frose_current_vendor') || '{}');
+      return Boolean(v && v.featureFlags && v.featureFlags.packaging_whatsapp_ready === true);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function buildWhatsappReadyButton(order) {
+    const { el } = window.FroseSafeDom;
+    if (!isWhatsappReadyEnabled() || !order.customerPhone) return null;
+    const isSent = Boolean(order.whatsappNotifiedAt);
+    return el('button', {
+      type: 'button',
+      class: 'saas-btn ' + (isSent ? 'saas-btn-secondary' : 'saas-btn-primary'),
+      style: 'min-height: 44px; min-width: 44px; width: 100%; margin-bottom: 8px;',
+      'data-wa-ready-order-id': order.id,
+      'data-token': order.tokenNo,
+      on: {
+        click: async (e) => {
+          e.stopPropagation();
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          try {
+            const fn = window.froseApiFetch || fetch;
+            const res = await fn(`/api/v1/orders/${encodeURIComponent(order.id)}/whatsapp-ready`, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'X-FROSE-CSRF': '1' },
+            });
+            if (res && res.ok) {
+              const data = await res.json();
+              order.whatsappNotifiedAt = data.order?.whatsappNotifiedAt || new Date().toISOString();
+              order.orderStatus = data.order?.orderStatus || 'ready';
+              btn.setAttribute('data-wa-url', data.whatsappUrl);
+              btn.textContent = 'WhatsApp Sent (Resend)';
+              btn.className = 'saas-btn saas-btn-secondary';
+              try {
+                window.open(data.whatsappUrl, '_blank', 'noopener');
+              } catch (_) {}
+              showToast(`Order #${order.tokenNo} Ready & WhatsApp opened`);
+            }
+          } finally {
+            btn.disabled = false;
+          }
+        },
+      },
+    }, isSent ? 'WhatsApp Sent (Resend)' : 'Order Ready & WhatsApp');
+  }
+
   // --- 4. RENDER LANES ---
   function findOrderById(orderId) {
     return readyOrders.find((o) => o.id === orderId) ||
@@ -276,7 +327,9 @@
                     ? el('span', { class: 'kds-progress-pill' }, `${kReadyCount}/${totalItems} Ready from Kitchen`)
                     : (totalItems > 1 ? el('span', { class: 'kds-progress-pill is-complete' }, `${pReadyCount}/${totalItems} Packed`) : null),
                   el('span', { class: `kds-tag ${isTakeaway ? 'tag-takeaway' : 'tag-dinein'}` },
-                    isTakeaway ? 'PARCEL' : 'DINE-IN'
+                    order.orderSource === 'QR_DINE_IN'
+                      ? `${(order.tableLabel || 'TABLE').toUpperCase()} (QR)`
+                      : (order.orderSource === 'QR_PARCEL' ? 'PARCEL (QR)' : (isTakeaway ? 'PARCEL' : 'DINE-IN'))
                   ),
                   order.editedAt ? el('span', { class: 'kds-tag kds-tag-edited' }, 'EDITED') : null,
                   createPaymentBadgeNode(order),
@@ -287,6 +340,7 @@
                 order.notes ? el('div', { class: 'kds-order-note-box' }, [el('span', {}, order.notes)]) : null,
               ]),
               el('div', { class: 'pack-card-footer' }, [
+                buildWhatsappReadyButton(order),
                 el('button', {
                   class: 'btn-mark-delivered',
                   'data-order-id': order.id,
@@ -307,7 +361,7 @@
                   ]),
                   el('span', {}, actionLabel),
                 ]),
-              ]),
+              ].filter(Boolean)),
             ])
           );
         });
@@ -342,7 +396,9 @@
                 ]),
                 el('div', { class: 'kds-header-tags' }, [
                   el('span', { class: `kds-tag ${isTakeaway ? 'tag-takeaway' : 'tag-dinein'}` },
-                    isTakeaway ? 'PARCEL' : 'DINE-IN'
+                    order.orderSource === 'QR_DINE_IN'
+                      ? `${(order.tableLabel || 'TABLE').toUpperCase()} (QR)`
+                      : (order.orderSource === 'QR_PARCEL' ? 'PARCEL (QR)' : (isTakeaway ? 'PARCEL' : 'DINE-IN'))
                   ),
                   order.editedAt ? el('span', { class: 'kds-tag kds-tag-edited' }, 'EDITED') : null,
                   el('span', { class: 'kds-tag tag-cooking-status' }, `Cooking in Kitchen (${age})`),
@@ -351,7 +407,10 @@
               el('div', { class: 'pack-card-body' }, [
                 el('div', { class: 'pack-item-list' }, itemNodes),
               ]),
-            ])
+              buildWhatsappReadyButton(order)
+                ? el('div', { class: 'pack-card-footer' }, [buildWhatsappReadyButton(order)])
+                : null,
+            ].filter(Boolean))
           );
         });
       }

@@ -107,6 +107,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         edition: vendor.edition,
         subscriptionStatus: vendor.subscription_status,
         subscriptionExpiresAt: vendor.subscription_expires_at,
+        publicSlug: (vendor as any).public_slug ?? null,
+        featureFlags: normalizeFeatureFlags((vendor as any).feature_flags),
         ...formatVendorCompliance(vendor),
       },
     });
@@ -168,6 +170,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           id: vendor.id,
           phone: vendor.phone,
           businessName: vendor.business_name,
+          publicSlug: (vendor as any).public_slug ?? null,
+          featureFlags: normalizeFeatureFlags((vendor as any).feature_flags),
           ownerName: vendor.owner_name,
           businessType: vendor.business_type,
           edition: vendor.edition,

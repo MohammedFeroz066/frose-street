@@ -1008,12 +1008,12 @@ async function runRealDbGate11(browser, baseUrl, failures) {
     await vPage.waitForSelector('#sett-tables-list [data-table-id]', { timeout: 8000 });
     await vPage.screenshot({ path: path.join(QR_SAAS_PROOF_DIR, '06-stall-settings-qr-tables.png') });
 
-    // Switch Vendor back to Bill tab & record menu grid top Y before QR orders arrive
-    await vPage.locator('.saas-bottom-nav .saas-nav-tab[data-tab="bill"]').click();
-    await vPage.waitForSelector('#tab-panel-bill.active', { timeout: 6000 });
+    // Switch Vendor back to Bill tab, reload to show real menu grid, & record menu grid top Y before QR orders arrive
+    await vPage.reload({ waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('#pos-dishes-grid', { timeout: 8000 });
     await vPage.waitForSelector('#btn-online-orders-trigger:not([hidden])', { timeout: 8000 });
     const menuGridTopBefore = await vPage.evaluate(() => {
-      const el = document.getElementById('pos-menu-grid');
+      const el = document.getElementById('pos-dishes-grid');
       return el ? el.getBoundingClientRect().top : -1;
     });
 
@@ -1073,7 +1073,7 @@ async function runRealDbGate11(browser, baseUrl, failures) {
       failures.push(`[Gate 11C Badge] ${tag}: Expected unread badge "1", got "${badgeCountText}"`);
     }
     const menuGridTopAfter = await vPage.evaluate(() => {
-      const el = document.getElementById('pos-menu-grid');
+      const el = document.getElementById('pos-dishes-grid');
       return el ? el.getBoundingClientRect().top : -1;
     });
     if (menuGridTopBefore < 0 || Math.abs(menuGridTopAfter - menuGridTopBefore) > 0.5) {

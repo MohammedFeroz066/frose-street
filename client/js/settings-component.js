@@ -9,6 +9,7 @@
   var currentVendor = null;
   var pairedDevices = [];
   var subscriptionStatus = null;
+  var vendorTables = [];
   var GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
   var FSSAI_REGEX = /^\d{14}$/;
 
@@ -75,6 +76,17 @@
       if (subRes && subRes.ok) {
         subscriptionStatus = await subRes.json();
       }
+      if (currentVendor && currentVendor.featureFlags && currentVendor.featureFlags.qr_self_ordering === true) {
+        var tblRes = await fn('/api/v1/tables', { credentials: 'same-origin' });
+        if (tblRes && tblRes.ok) {
+          var tblJson = await tblRes.json();
+          vendorTables = Array.isArray(tblJson.tables) ? tblJson.tables : [];
+          currentVendor.qrOrderingPaused = Boolean(tblJson.qrOrderingPaused);
+          if (tblJson.publicSlug) currentVendor.publicSlug = tblJson.publicSlug;
+        }
+      } else {
+        vendorTables = [];
+      }
     } catch (_) {}
   }
 
@@ -101,6 +113,75 @@
   }
 
   window.onTaxModeChange = syncTaxModeFields;
+
+  function downloadBrandedStandeePng(opts) {
+    if (!window.FroseQrLocal || typeof window.FroseQrLocal.toDataUrl !== 'function') {
+      toast('QR generator unavailable', 'error');
+      return;
+    }
+    var qrDataUrl = window.FroseQrLocal.toDataUrl(opts.url, 420);
+    var img = new Image();
+    img.onload = function () {
+      var canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 860;
+      var ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Obsidian background
+      ctx.fillStyle = '#0F172A';
+      ctx.fillRect(0, 0, 640, 860);
+
+      // Emerald top accent bar
+      ctx.fillStyle = '#10B981';
+      ctx.fillRect(0, 0, 640, 18);
+
+      // Brand wordmark
+      ctx.fillStyle = '#10B981';
+      ctx.font = '900 28px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('FROSE STREET', 320, 74);
+
+      // Stall name
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = '800 32px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(String(opts.stallName || 'FROSE Stall').slice(0, 28), 320, 128);
+
+      // White QR frame
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(100, 168, 440, 440, 24);
+      } else {
+        ctx.rect(100, 168, 440, 440);
+      }
+      ctx.fill();
+
+      ctx.drawImage(img, 124, 192, 392, 392);
+
+      // Headline & sublabel
+      ctx.fillStyle = '#10B981';
+      ctx.font = '900 34px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(String(opts.headline || 'SCAN TO ORDER'), 320, 680);
+
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(String(opts.sublabel || 'Fast Mobile Self-Ordering'), 320, 725);
+
+      ctx.fillStyle = '#64748B';
+      ctx.font = '500 16px "JetBrains Mono", monospace';
+      ctx.fillText(String(opts.url || '').slice(0, 48), 320, 795);
+
+      var a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = opts.filename || 'frose-qr-standee.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast('Branded QR Standee PNG downloaded', 'success');
+    };
+    img.src = qrDataUrl;
+  }
 
   async function renderSettingsHub() {
     var root = document.getElementById('settings-panel-root');
@@ -309,6 +390,249 @@
         }, 'Save UPI QR Settings'),
       ].filter(Boolean))
     );
+
+    // 3B. SaaS Master Stall QR & Optional Dine-In Tables Manager (Feature-Flagged)
+    var flags = v.featureFlags || {};
+    if (flags.qr_self_ordering === true) {
+      var publicSlug = v.publicSlug || 'stall';
+      var masterUrl = window.location.origin + '/order/' + encodeURIComponent(publicSlug);
+      var masterQrEl = window.FroseQrLocal && typeof window.FroseQrLocal.toSvgElement === 'function'
+        ? window.FroseQrLocal.toSvgElement(masterUrl, 136)
+        : el('div', {}, 'QR');
+      var isPaused = Boolean(v.qrOrderingPaused);
+
+      stack.appendChild(
+        el('section', { id: 'sett-master-qr-card', class: 'saas-card', style: 'display: flex; flex-direction: column; gap: 12px;' }, [
+          el('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;' }, [
+            el('h3', { style: 'margin: 0; font-size: 16px; font-weight: 800;' }, 'Master Stall QR (Parcel / Takeaway)'),
+            el('span', {
+              id: 'sett-qr-status-pill',
+              class: 'saas-pill ' + (isPaused ? 'saas-pill-amber' : 'saas-pill-emerald'),
+            }, isPaused ? 'PAUSED' : 'LIVE'),
+          ]),
+          el('div', { style: 'display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-md);' }, [
+            el('div', { style: 'background: #FFF; padding: 8px; border-radius: 12px; border: 1px solid var(--border-subtle); flex-shrink: 0;' }, [masterQrEl]),
+            el('div', { style: 'flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 8px;' }, [
+              el('div', { style: 'font-size: 12.5px; color: var(--text-muted);' }, 'Customers scan this Master QR to browse your live menu and place Parcel / Takeaway orders.'),
+              el('div', { id: 'sett-master-qr-url', style: 'font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 700; word-break: break-all;' }, masterUrl),
+              el('div', { style: 'display: flex; flex-wrap: wrap; gap: 8px;' }, [
+                el('button', {
+                  type: 'button',
+                  id: 'btn-copy-master-qr',
+                  class: 'saas-btn saas-btn-secondary',
+                  style: 'min-height: 44px;',
+                  on: {
+                    click: async function () {
+                      try {
+                        await navigator.clipboard.writeText(masterUrl);
+                        toast('Master QR link copied', 'success');
+                      } catch (_) {
+                        toast(masterUrl, 'info');
+                      }
+                    },
+                  },
+                }, 'Copy Link'),
+                el('button', {
+                  type: 'button',
+                  id: 'btn-download-master-qr',
+                  class: 'saas-btn saas-btn-primary',
+                  style: 'min-height: 44px;',
+                  on: {
+                    click: function () {
+                      downloadBrandedStandeePng({
+                        url: masterUrl,
+                        stallName: v.businessName || 'FROSE Stall',
+                        headline: 'SCAN TO ORDER',
+                        sublabel: 'Parcel / Takeaway Self-Ordering',
+                        filename: publicSlug + '-standee-qr.png',
+                      });
+                    },
+                  },
+                }, 'Download Standee PNG'),
+                el('button', {
+                  type: 'button',
+                  id: 'btn-toggle-qr-pause',
+                  class: 'saas-btn ' + (isPaused ? 'saas-btn-primary' : 'saas-btn-secondary'),
+                  style: 'min-height: 44px;',
+                  on: {
+                    click: async function () {
+                      var fn = window.froseApiFetch || fetch;
+                      var res = await fn('/api/v1/tables/qr-pause', {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ paused: !isPaused }),
+                      });
+                      if (res && res.ok) {
+                        var j = await res.json();
+                        currentVendor.qrOrderingPaused = Boolean(j.qrOrderingPaused);
+                        localStorage.setItem('frose_current_vendor', JSON.stringify(currentVendor));
+                        renderSettingsHub();
+                        toast(currentVendor.qrOrderingPaused ? 'QR Ordering paused for rush hour' : 'QR Ordering resumed', 'success');
+                      } else {
+                        toast('Failed to toggle QR ordering', 'error');
+                      }
+                    },
+                  },
+                }, isPaused ? 'Resume QR Ordering' : 'Pause QR Ordering'),
+              ]),
+            ]),
+          ]),
+        ])
+      );
+
+      if (flags.qr_dine_in_tables === true) {
+        var tableRows = vendorTables.length === 0
+          ? [el('div', { style: 'font-size: 13px; color: var(--text-muted); padding: 8px 0;' }, 'No dine-in tables configured yet. Add a table or bulk-generate below.')]
+          : vendorTables.map(function (tbl) {
+              var tblUrl = masterUrl + '?table=' + encodeURIComponent(tbl.tableCode);
+              return el('div', {
+                'data-table-id': tbl.id,
+                style: 'display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-subtle);',
+              }, [
+                el('div', { style: 'min-width: 140px;' }, [
+                  el('div', { style: 'font-weight: 800; font-size: 14px;' }, tbl.label + ' (' + tbl.tableCode + ')'),
+                  el('div', { style: 'font-size: 11.5px; color: var(--text-muted); font-family: "JetBrains Mono", monospace;' }, '/order/' + publicSlug + '?table=' + tbl.tableCode),
+                ]),
+                el('div', { style: 'display: flex; flex-wrap: wrap; gap: 6px; align-items: center;' }, [
+                  el('button', {
+                    type: 'button',
+                    class: 'saas-btn saas-btn-secondary',
+                    style: 'min-height: 44px; padding: 0 12px; font-size: 12.5px;',
+                    on: {
+                      click: function () {
+                        downloadBrandedStandeePng({
+                          url: tblUrl,
+                          stallName: v.businessName || 'FROSE Stall',
+                          headline: String(tbl.label || tbl.tableCode).toUpperCase() + ' — SCAN TO ORDER',
+                          sublabel: 'Dine-In Table Ordering',
+                          filename: publicSlug + '-' + tbl.tableCode.toLowerCase() + '-qr.png',
+                        });
+                      },
+                    },
+                  }, 'Download QR PNG'),
+                  el('button', {
+                    type: 'button',
+                    class: 'saas-btn saas-btn-secondary',
+                    style: 'min-height: 44px; padding: 0 12px; font-size: 12.5px;',
+                    on: {
+                      click: async function () {
+                        var fn = window.froseApiFetch || fetch;
+                        var res = await fn('/api/v1/tables/' + encodeURIComponent(tbl.id), {
+                          method: 'PUT',
+                          headers: { 'Content-Type': 'application/json' },
+                          credentials: 'same-origin',
+                          body: JSON.stringify({ isActive: !tbl.isActive }),
+                        });
+                        if (res && res.ok) {
+                          await hydrateVendorProfileFromServer();
+                          renderSettingsHub();
+                          toast(tbl.isActive ? 'Table paused' : 'Table activated', 'success');
+                        }
+                      },
+                    },
+                  }, tbl.isActive ? 'Active' : 'Inactive'),
+                  el('button', {
+                    type: 'button',
+                    class: 'saas-btn saas-btn-secondary',
+                    style: 'min-height: 44px; padding: 0 12px; font-size: 12.5px; color: var(--accent-rose);',
+                    on: {
+                      click: async function () {
+                        var fn = window.froseApiFetch || fetch;
+                        var res = await fn('/api/v1/tables/' + encodeURIComponent(tbl.id), {
+                          method: 'DELETE',
+                          credentials: 'same-origin',
+                        });
+                        if (res && res.ok) {
+                          await hydrateVendorProfileFromServer();
+                          renderSettingsHub();
+                          toast('Table deleted', 'success');
+                        }
+                      },
+                    },
+                  }, 'Delete'),
+                ]),
+              ]);
+            });
+
+        stack.appendChild(
+          el('section', { id: 'sett-dinein-tables-card', class: 'saas-card', style: 'display: flex; flex-direction: column; gap: 12px;' }, [
+            el('h3', { style: 'margin: 0; font-size: 16px; font-weight: 800;' }, 'Dine-In Tables & Scanners'),
+            el('div', { style: 'display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; align-items: end;' }, [
+              el('div', { class: 'saas-field' }, [
+                el('label', { class: 'saas-label', for: 'sett-table-code' }, 'Table Code'),
+                el('input', { type: 'text', id: 'sett-table-code', class: 'saas-input', placeholder: 'e.g. T1' }),
+              ]),
+              el('div', { class: 'saas-field' }, [
+                el('label', { class: 'saas-label', for: 'sett-table-label' }, 'Display Label'),
+                el('input', { type: 'text', id: 'sett-table-label', class: 'saas-input', placeholder: 'e.g. Table 1' }),
+              ]),
+              el('button', {
+                type: 'button',
+                id: 'btn-add-single-table',
+                class: 'saas-btn saas-btn-primary',
+                style: 'min-height: 44px;',
+                on: {
+                  click: async function () {
+                    var code = (document.getElementById('sett-table-code')?.value || '').trim();
+                    var label = (document.getElementById('sett-table-label')?.value || '').trim();
+                    if (!code || !label) { toast('Enter table code and label', 'error'); return; }
+                    var fn = window.froseApiFetch || fetch;
+                    var res = await fn('/api/v1/tables', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'same-origin',
+                      body: JSON.stringify({ tableCode: code, label: label }),
+                    });
+                    if (res && res.ok) {
+                      await hydrateVendorProfileFromServer();
+                      renderSettingsHub();
+                      toast('Table added', 'success');
+                    } else {
+                      var err = res ? await res.json().catch(function () { return {}; }) : {};
+                      toast(err.message || 'Failed to add table', 'error');
+                    }
+                  },
+                },
+              }, '+ Add Table'),
+            ]),
+            el('div', { style: 'display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 8px; border-top: 1px solid var(--border-subtle);' }, [
+              el('span', { style: 'font-size: 12.5px; font-weight: 700;' }, 'Quick Bulk Add:'),
+              el('input', { type: 'number', id: 'sett-bulk-start', class: 'saas-input', value: '1', min: '1', max: '200', style: 'width: 72px;' }),
+              el('span', {}, 'to'),
+              el('input', { type: 'number', id: 'sett-bulk-end', class: 'saas-input', value: '5', min: '1', max: '200', style: 'width: 72px;' }),
+              el('button', {
+                type: 'button',
+                id: 'btn-bulk-add-tables',
+                class: 'saas-btn saas-btn-secondary',
+                style: 'min-height: 44px;',
+                on: {
+                  click: async function () {
+                    var s = Number(document.getElementById('sett-bulk-start')?.value || 1);
+                    var e = Number(document.getElementById('sett-bulk-end')?.value || 5);
+                    var fn = window.froseApiFetch || fetch;
+                    var res = await fn('/api/v1/tables', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'same-origin',
+                      body: JSON.stringify({ bulkStart: s, bulkEnd: e }),
+                    });
+                    if (res && res.ok) {
+                      await hydrateVendorProfileFromServer();
+                      renderSettingsHub();
+                      toast('Tables created', 'success');
+                    } else {
+                      toast('Failed to bulk create tables', 'error');
+                    }
+                  },
+                },
+              }, 'Generate Tables'),
+            ]),
+            el('div', { id: 'sett-tables-list', style: 'display: flex; flex-direction: column; gap: 8px;' }, tableRows),
+          ])
+        );
+      }
+    }
 
     // 4. Appearance, Theme & Language
     var activeLang = window.FroseI18n ? window.FroseI18n.getLanguage() : 'en';

@@ -23,6 +23,7 @@ import { gallaRoutes } from './modules/galla/galla.routes.js';
 import { paymentRoutes } from './modules/payments/payment.routes.js';
 import { subscriptionRoutes } from './modules/subscriptions/subscription.routes.js';
 import { adminRoutes } from './modules/admin/admin.routes.js';
+import { tableRoutes } from './modules/tables/table.routes.js';
 import type { HealthCheckResponse } from '../../shared/types/index.js';
 
 export interface BuildAppOptions {
@@ -392,6 +393,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   // Phase 21: Super Admin Multi-Restaurant Management Routes (/api/v1/admin)
   await app.register(adminRoutes, { prefix: '/api/v1/admin' });
+
+  // QR-03: Vendor Dine-In Tables & QR Ordering Pause Routes (/api/v1/tables)
+  await app.register(tableRoutes, { prefix: '/api/v1/tables' });
 
   // Test-only endpoint for verifying error handler
   if (config.NODE_ENV === 'test') {

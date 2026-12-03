@@ -1135,20 +1135,43 @@
         body.appendChild(el('p', { style: 'color: var(--accent-rose);' }, data?.error?.message || 'Could not generate pairing QR'));
         return;
       }
-      var targetPage = role === 'packer' ? '/packaging' : '/kitchen';
-      var pairUrl = window.location.origin + targetPage + '?pair_token=' + encodeURIComponent(data.pairingToken);
+      var targetPage = role === 'packer' ? '/packaging.html' : '/kitchen.html';
+      var pairUrl = window.location.origin + targetPage + '?pair=' + encodeURIComponent(data.pairingToken);
       var qrDataUrl = window.FroseQrLocal ? window.FroseQrLocal.toDataUrl(pairUrl, 220) : '';
       var qrVisual = qrDataUrl
         ? el('img', { src: qrDataUrl, alt: 'Device Pairing QR', style: 'width: 190px; height: 190px; border-radius: 12px; background: #FFF; padding: 8px; image-rendering: pixelated;' })
         : (window.FroseQrLocal ? window.FroseQrLocal.toSvgElement(pairUrl, 190) : el('div', {}, 'QR ready'));
 
+      var countdownEl = el('div', { id: 'pairing-qr-countdown', style: 'font-size: 12px; font-weight: 700; color: var(--text-muted);' }, 'Expires in 05:00');
+      var remainingSec = Number(data.expiresInSeconds || 300);
+      if (window.__frosePairingTimer) clearInterval(window.__frosePairingTimer);
+      window.__frosePairingTimer = setInterval(function () {
+        if (!document.body.contains(countdownEl)) {
+          clearInterval(window.__frosePairingTimer);
+          window.__frosePairingTimer = null;
+          return;
+        }
+        remainingSec = Math.max(0, remainingSec - 1);
+        var mins = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+        var secs = String(remainingSec % 60).padStart(2, '0');
+        countdownEl.textContent = remainingSec > 0 ? ('Expires in ' + mins + ':' + secs) : 'QR Expired — Generate a new QR';
+        if (remainingSec === 0) {
+          countdownEl.style.color = 'var(--accent-rose)';
+          clearInterval(window.__frosePairingTimer);
+          window.__frosePairingTimer = null;
+        }
+      }, 1000);
+
       body.appendChild(
         el('div', { style: 'text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center;' }, [
-          el('div', { style: 'font-size: 13px; color: var(--text-muted);' }, 'Scan on your ' + (role === 'cook' ? 'Kitchen' : 'Packaging') + ' phone (valid 5 min):'),
+          el('div', { style: 'font-size: 13px; color: var(--text-muted);' }, 'Scan on your ' + (role === 'cook' ? 'Kitchen' : 'Packaging') + ' phone (single-use):'),
           qrVisual,
+          countdownEl,
           el('button', {
             type: 'button',
+            id: 'btn-copy-pairing-link',
             class: 'saas-btn saas-btn-secondary saas-btn-block',
+            style: 'min-height: 44px;',
             on: {
               click: async function () {
                 if (navigator.clipboard && navigator.clipboard.writeText) {

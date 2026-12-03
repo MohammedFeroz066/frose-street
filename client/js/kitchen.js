@@ -161,40 +161,13 @@
     }
   });
 
-  // --- 3. QR SCAN AUTO-AUTHENTICATION ---
-  async function checkUrlPairing() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const pairToken = urlParams.get('pair_token');
-
-    if (pairToken) {
-      try {
-        showToast('Pairing with stall counter...');
-        const fn = window.froseApiFetch || fetch;
-        const res = await fn('/api/v1/devices/pair', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
-          body: JSON.stringify({
-            pairingToken: pairToken,
-            deviceName: 'Cook Kitchen Phone (' + (navigator.userAgent.includes('Mobile') ? 'Mobile' : 'Tablet') + ')'
-          })
-        });
-        const data = await res.json();
-        if (res.ok && data.device) {
-          localStorage.setItem('frose_session_active', '1');
-          if (data.device && data.device.businessName) {
-            localStorage.setItem('frose_stall_name', data.device.businessName);
-          }
-          showToast(`Paired as ${data.device?.role || 'Cook'}`);
-          // Clean URL without reloading
-          const cleanUrl = window.location.protocol + '//' + window.location.host + window.location.pathname;
-          window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
-        } else {
-          showToast('Pairing token expired. Re-pair from Settings or sign in on /login.html.');
-        }
-      } catch (err) {
-        console.warn('Pairing request error:', err);
-      }
+  // --- 3. QR SCAN AUTO-AUTHENTICATION (handled in session-guard.js) ---
+  async function awaitSessionReady() {
+    if (window.__FROSE_PAIRING_PROMISE__) {
+      await window.__FROSE_PAIRING_PROMISE__;
+    }
+    if (window.__FROSE_SESSION_VERIFY_PROMISE__) {
+      await window.__FROSE_SESSION_VERIFY_PROMISE__;
     }
   }
 
@@ -824,7 +797,12 @@
   }
 
   // --- 12. INITIALIZATION & EVENT BINDINGS ---
-  function init() {
+  async function init() {
+    await awaitSessionReady();
+    if (document.getElementById('frose-kiosk-status-overlay')) {
+      return;
+    }
+
     // Check stall name
     const storedStall = localStorage.getItem('frose_stall_name');
     if (storedStall && stallNameEl) {
@@ -910,14 +888,11 @@
     // Render initial queue immediately so empty state displays on load
     renderQueue();
 
-    // Check QR pairing
-    checkUrlPairing();
-
     // Request wake lock
     requestScreenWakeLock();
 
     if (!localStorage.getItem('frose_session_active')) {
-      window.location.replace('/login');
+      window.location.replace('/login.html');
       return;
     }
     fetchLiveOrders();

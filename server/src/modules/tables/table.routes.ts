@@ -27,6 +27,7 @@ const PauseQrSchema = z.object({
 
 export const tableRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', requireAuth);
+  app.addHook('preHandler', requireRole('owner', 'cashier', 'superadmin'));
 
   app.get('/', async (request, reply) => {
     const result = await withTenantContext(request.user!.sub, (db) =>

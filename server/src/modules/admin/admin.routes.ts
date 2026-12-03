@@ -194,6 +194,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const { id, deviceId } = validateSchema(VendorDeviceParamSchema, request.params);
     const actor = { adminId: request.user?.sub, ipAddress: request.ip };
     const revoked = await withSuperadminContext((db) => AdminService.revokeVendorDevice(db, id, deviceId, actor));
+    WebSocketHub.disconnectDevice(id, deviceId);
     return reply.status(200).send({
       status: 'success',
       message: 'Device revoked successfully',

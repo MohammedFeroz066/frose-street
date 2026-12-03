@@ -87,7 +87,7 @@ export const deviceRoutes: FastifyPluginAsync = async (app: FastifyInstance) => 
    * GET /api/v1/devices
    * Lists all active paired devices for the current stall
    */
-  app.get('/', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const devices = await withTenantContext(request.user!.sub, (db) =>
       DeviceService.listDevices(db, request.user!.sub),
     );

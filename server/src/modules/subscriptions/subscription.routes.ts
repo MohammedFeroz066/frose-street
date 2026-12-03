@@ -19,7 +19,7 @@ export const subscriptionRoutes: FastifyPluginAsync = async (app) => {
    * GET /api/v1/subscriptions/status
    * Returns current subscription status, days left, grace period, and signed token.
    */
-  app.get('/status', { preHandler: [requireAuth] }, async (req, reply) => {
+  app.get('/status', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (req, reply) => {
     const status = await withTenantContext(req.user!.sub, (db) =>
       SubscriptionService.getSubscriptionStatus(db, req.user!.sub),
     );

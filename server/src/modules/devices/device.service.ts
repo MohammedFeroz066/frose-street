@@ -5,6 +5,7 @@ import type { Database } from '../../db/types.js';
 import type { StaffRole } from '../../../../shared/types/index.js';
 import { signJoseAccessToken, type JwtKeyRotationConfig } from '../auth/jwt-jose.js';
 import { AppError } from '../../errors/app-error.js';
+import { WebSocketHub } from '../websocket/websocket.hub.js';
 
 // In-memory set to prevent replay / double redemption of single-use pairing tokens
 const consumedPairingTokens = new Set<string>();
@@ -164,6 +165,7 @@ export class DeviceService {
         role: payload.r,
         edition: vendor.edition,
         deviceId: device.id,
+        isDevice: true,
       },
       rotationConfig,
       30 * 86400, // 30 days session
@@ -229,6 +231,8 @@ export class DeviceService {
       .where('id', '=', deviceId)
       .where('vendor_id', '=', vendorId)
       .execute();
+
+    WebSocketHub.disconnectDevice(vendorId, deviceId);
 
     return { success: true, message: `Device "${device.device_name}" disconnected successfully` };
   }

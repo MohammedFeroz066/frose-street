@@ -81,7 +81,7 @@ export const menuRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * GET /api/v1/menu
    * Retrieves active menu items for stall
    */
-  app.get('/', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const query = validateSchema(MenuListQuerySchema, request.query || {});
     const availableOnly = query.availableOnly === 'true' || query.availableOnly === true;
 
@@ -100,7 +100,7 @@ export const menuRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * GET /api/v1/menu/categories
    * Lists all vendor categories with active item counts
    */
-  app.get('/categories', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/categories', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const categories = await withTenantContext(request.user!.sub, (db) =>
       MenuService.getCategories(db, request.user!.sub),
     );

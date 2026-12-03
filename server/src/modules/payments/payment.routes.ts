@@ -120,7 +120,7 @@ export const paymentRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
    * GET /api/v1/payments/vpa
    * Retrieves configured UPI VPA for the vendor
    */
-  app.get('/vpa', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/vpa', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const vendorId = request.user!.sub;
     let vpa = PaymentService.getVendorVpa(vendorId);
     if (!vpa) {

@@ -114,6 +114,25 @@
       var response = await fetchFn(url, requestInit);
 
       if (response && response.status === 401 && !opts._retried && !isAuthEndpoint(url)) {
+        var clonedRes = typeof response.clone === 'function' ? response.clone() : null;
+        var errPayload = clonedRes ? await clonedRes.json().catch(function () { return {}; }) : {};
+        var isRevoked = errPayload && errPayload.code === 'DEVICE_REVOKED';
+        var hasDeviceSession = Boolean(global.FroseKiosk && typeof global.FroseKiosk.getDeviceSession === 'function' && global.FroseKiosk.getDeviceSession());
+
+        if (isRevoked || hasDeviceSession) {
+          if (global.FroseKiosk && typeof global.FroseKiosk.clearDeviceSession === 'function') {
+            global.FroseKiosk.clearDeviceSession();
+          }
+          if (global.FroseKiosk && typeof global.FroseKiosk.showStatusScreen === 'function') {
+            global.FroseKiosk.showStatusScreen(
+              'Access Revoked by Owner',
+              'Ask the owner for a new QR to reconnect.',
+              'revoked',
+            );
+            return response;
+          }
+        }
+
         var refreshed = await refreshSessionSingleFlight();
         if (refreshed) {
           return apiFetch(url, Object.assign({}, opts, { _retried: true }));

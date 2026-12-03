@@ -687,6 +687,19 @@
       wsConnection.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
+          if (msg.event === 'device_revoked') {
+            if (heartbeatInterval) clearInterval(heartbeatInterval);
+            if (reconnectTimer) clearTimeout(reconnectTimer);
+            if (window.FroseKiosk) {
+              window.FroseKiosk.clearDeviceSession();
+              window.FroseKiosk.showStatusScreen(
+                'Access Revoked by Owner',
+                'Ask the owner for a new QR to reconnect.',
+                'revoked',
+              );
+            }
+            return;
+          }
           if (msg.event === 'order:new' && msg.data) {
             if (!waitingOrders.some((o) => o.id === msg.data.id) && !partialOrders.some((o) => o.id === msg.data.id) && !readyOrders.some((o) => o.id === msg.data.id)) {
               waitingOrders.unshift(msg.data);
@@ -713,8 +726,20 @@
         } catch (_) {}
       };
 
-      wsConnection.onclose = () => {
+      wsConnection.onclose = (ev) => {
         if (heartbeatInterval) clearInterval(heartbeatInterval);
+        if (ev && (ev.code === 4001 || ev.reason === 'DEVICE_REVOKED')) {
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          if (window.FroseKiosk) {
+            window.FroseKiosk.clearDeviceSession();
+            window.FroseKiosk.showStatusScreen(
+              'Access Revoked by Owner',
+              'Ask the owner for a new QR to reconnect.',
+              'revoked',
+            );
+          }
+          return;
+        }
         if (!isSoloCounterDevice()) {
           showReconnectBanner();
         }
@@ -881,6 +906,42 @@
     await awaitSessionReady();
     if (document.getElementById('frose-kiosk-status-overlay')) {
       return;
+    }
+
+    // Kiosk mode header lock when paired as a dedicated Packaging device
+    const deviceSession = window.FroseKiosk && window.FroseKiosk.getDeviceSession();
+    if (deviceSession && deviceSession.isDevice) {
+      const backBtn = document.getElementById('btn-packaging-back');
+      if (backBtn) backBtn.style.display = 'none';
+      if (btnOpenStation) btnOpenStation.style.display = 'none';
+      const kioskPill = document.getElementById('pack-kiosk-pill');
+      if (kioskPill) kioskPill.style.display = 'inline-flex';
+      const btnDisconnect = document.getElementById('btn-kiosk-disconnect');
+      if (btnDisconnect) {
+        btnDisconnect.style.display = 'inline-flex';
+        btnDisconnect.addEventListener('click', async () => {
+          try { if (wsConnection) wsConnection.close(); } catch (_) {}
+          try {
+            await fetch('/api/v1/auth/logout', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'X-FROSE-CSRF': '1' },
+            });
+          } catch (_) {}
+          if (window.FroseKiosk) {
+            window.FroseKiosk.clearDeviceSession();
+            window.FroseKiosk.showStatusScreen(
+              'Device Disconnected',
+              'Scan a fresh QR from Settings to reconnect.',
+              'info',
+            );
+          }
+        });
+      }
+      const brandLink = document.querySelector('.brand-lockup');
+      if (brandLink) {
+        brandLink.addEventListener('click', (e) => e.preventDefault());
+      }
     }
 
     const storedStall = localStorage.getItem('frose_stall_name');

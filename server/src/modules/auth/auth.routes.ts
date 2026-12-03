@@ -512,6 +512,17 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     );
 
     if (!vendor) {
+      if (request.user!.role === 'superadmin') {
+        return reply.status(200).send({
+          vendorId: request.user!.sub,
+          id: request.user!.sub,
+          businessName: request.user!.businessName || 'FROSE Platform HQ',
+          role: 'superadmin',
+          isSuperadmin: true,
+          isDevice: false,
+          lockedPortal: null,
+        });
+      }
       throw AppError.notFound('Vendor profile not found', 'VENDOR_NOT_FOUND');
     }
 

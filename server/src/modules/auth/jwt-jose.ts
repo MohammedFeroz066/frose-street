@@ -19,6 +19,7 @@ export interface AuthTokenPayload extends JWTPayload {
   edition: BackendEdition;
   staffId?: string;
   deviceId?: string;
+  isDevice?: boolean;
 }
 
 export interface JwtKeyRotationConfig {

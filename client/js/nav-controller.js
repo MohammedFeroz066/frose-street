@@ -198,7 +198,19 @@
     return false;
   }
 
+  function getDeviceLockedPortal() {
+    try {
+      if (global.FroseKiosk && typeof global.FroseKiosk.getDeviceSession === 'function') {
+        var ds = global.FroseKiosk.getDeviceSession();
+        if (ds && ds.lockedPortal) return ds.lockedPortal;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   function getEmptyFallbackUrl(current) {
+    var locked = getDeviceLockedPortal();
+    if (locked) return locked;
     var authed = isAuthenticated();
     if (current.path === '/register.html') {
       return '/login.html';
@@ -214,6 +226,11 @@
 
   function recordCurrentEntry() {
     var current = getCurrentEntry();
+    var locked = getDeviceLockedPortal();
+    if (locked && current.path !== locked && global.location && typeof global.location.replace === 'function') {
+      global.location.replace(locked);
+      return;
+    }
     if (ROOT_PATHS[current.path] || AUTH_ROUTES[current.path]) {
       writeStack([]);
       return;

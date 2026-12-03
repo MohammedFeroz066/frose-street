@@ -125,6 +125,32 @@ export class WebSocketHub {
   }
 
   /**
+   * Immediately disconnects all active WebSocket connections for a revoked device
+   */
+  static disconnectDevice(vendorId: string, deviceId: string, reason: string = 'DEVICE_REVOKED'): number {
+    const clients = this.vendorClients.get(vendorId);
+    if (!clients || clients.size === 0) {
+      return 0;
+    }
+
+    let disconnected = 0;
+    for (const client of Array.from(clients)) {
+      if (client.deviceId !== deviceId) continue;
+      try {
+        if (client.socket.readyState === 1) {
+          this.sendToClient(client, 'device_revoked', { reason });
+        }
+        client.socket.close(4001, reason);
+      } catch {
+        // Ignore close errors
+      }
+      this.removeClient(client);
+      disconnected++;
+    }
+    return disconnected;
+  }
+
+  /**
    * Returns current connection statistics
    */
   static getStats(vendorId?: string): { totalStalls: number; totalClients: number; stallClients: number } {

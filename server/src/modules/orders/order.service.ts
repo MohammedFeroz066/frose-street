@@ -717,6 +717,12 @@ export class OrderService {
     if (newStatus === 'cancelled' && !['owner', 'cashier'].includes(userRole)) {
       throw AppError.forbidden('Only cashier or owner can cancel an order', 'CANCEL_FORBIDDEN');
     }
+    if (userRole === 'cook' && !['preparing', 'ready'].includes(newStatus)) {
+      throw AppError.forbidden('Kitchen display can only move orders to preparing or ready', 'INSUFFICIENT_PERMISSIONS');
+    }
+    if (userRole === 'packer' && newStatus !== 'served') {
+      throw AppError.forbidden('Packaging station can only mark orders as served', 'INSUFFICIENT_PERMISSIONS');
+    }
 
     const cleanReason = typeof reason === 'string' ? reason.trim() : '';
     if (newStatus === 'cancelled' && cleanReason.length < 3) {

@@ -1,6 +1,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { verifyJoseAccessToken, getJwtKeyRotationConfig, AuthTokenPayload } from '../modules/auth/jwt-jose.js';
-import { readAccessTokenCookie } from '../modules/auth/session-cookies.js';
+import { readAccessTokenCookie, clearSessionCookies } from '../modules/auth/session-cookies.js';
+import { withTenantContext } from '../db/rls-context.js';
 import { AppError } from '../errors/app-error.js';
 import { loadConfig } from '../config/env.js';
 import type { StaffRole } from '../../../shared/types/index.js';
@@ -12,7 +13,7 @@ declare module 'fastify' {
   }
 }
 
-export async function requireAuth(request: FastifyRequest, _reply: FastifyReply) {
+export async function requireAuth(request: FastifyRequest, reply: FastifyReply) {
   const config = (request.server as any)?.froseConfig || loadConfig();
 
   // 1. Check HttpOnly access cookie (__Host- prefixed in production)
@@ -30,6 +31,7 @@ export async function requireAuth(request: FastifyRequest, _reply: FastifyReply)
     throw AppError.unauthorized('Authentication required to access this portal', 'AUTH_REQUIRED');
   }
 
+  let payload: AuthTokenPayload;
   try {
     let rotationConfig: any;
     try {
@@ -41,11 +43,33 @@ export async function requireAuth(request: FastifyRequest, _reply: FastifyReply)
       };
     }
 
-    const payload = await verifyJoseAccessToken(token, rotationConfig);
-    request.user = payload;
+    payload = await verifyJoseAccessToken(token, rotationConfig);
   } catch (err: any) {
     throw AppError.unauthorized(err.message || 'Invalid or expired session token', 'INVALID_TOKEN');
   }
+
+  if (payload.isDevice === true || payload.deviceId) {
+    if (!payload.deviceId) {
+      clearSessionCookies(reply, config.NODE_ENV);
+      throw AppError.unauthorized('This device session is invalid or revoked', 'DEVICE_REVOKED');
+    }
+
+    const activeDevice = await withTenantContext(payload.sub, (db) =>
+      db
+        .selectFrom('devices')
+        .select(['id', 'is_active'])
+        .where('id', '=', payload.deviceId!)
+        .where('vendor_id', '=', payload.sub)
+        .executeTakeFirst(),
+    );
+
+    if (!activeDevice || !activeDevice.is_active) {
+      clearSessionCookies(reply, config.NODE_ENV);
+      throw AppError.unauthorized('This device has been revoked by the stall owner', 'DEVICE_REVOKED');
+    }
+  }
+
+  request.user = payload;
 }
 
 export function requireRole(...allowedRoles: StaffRole[]) {

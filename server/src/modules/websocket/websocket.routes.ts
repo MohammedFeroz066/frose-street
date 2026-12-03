@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest 
 import type { WebSocket } from '@fastify/websocket';
 import { z } from 'zod';
 import { WebSocketHub, ConnectedClient } from './websocket.hub.js';
-import { requireAuth } from '../../middleware/auth.js';
+import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { withTenantContext } from '../../db/rls-context.js';
 import { isOriginAllowed, loadConfig, type EnvironmentConfig } from '../../config/env.js';
 import { AppError } from '../../errors/app-error.js';
 import { verifyJoseAccessToken, getJwtKeyRotationConfig } from '../auth/jwt-jose.js';
@@ -103,7 +104,26 @@ export const handleWsConnection = (socket: WebSocket, req: FastifyRequest) => {
   let authenticated = false;
 
   void verifyJoseAccessToken(accessToken, jwtConfig)
-    .then((userPayload) => {
+    .then(async (userPayload) => {
+      if (userPayload.isDevice === true || userPayload.deviceId) {
+        if (!userPayload.deviceId) {
+          rejectAndClose('DEVICE_REVOKED');
+          return;
+        }
+        const activeDevice = await withTenantContext(userPayload.sub, (db) =>
+          db
+            .selectFrom('devices')
+            .select(['id', 'is_active'])
+            .where('id', '=', userPayload.deviceId!)
+            .where('vendor_id', '=', userPayload.sub)
+            .executeTakeFirst(),
+        );
+        if (!activeDevice || !activeDevice.is_active) {
+          rejectAndClose('DEVICE_REVOKED');
+          return;
+        }
+      }
+
       clearTimeout(handshakeTimer);
       authenticated = true;
       client = {
@@ -178,7 +198,7 @@ export const websocketRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
    * GET /api/v1/ws/stats
    * Returns connection statistics for current vendor stall
    */
-  app.get('/stats', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/stats', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const stats = WebSocketHub.getStats(request.user!.sub);
     return reply.status(200).send({
       status: 'success',

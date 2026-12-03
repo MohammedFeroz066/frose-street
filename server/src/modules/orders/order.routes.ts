@@ -102,7 +102,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * GET /api/v1/orders/live and /api/v1/orders/active
    * Returns active queues for Kitchen KDS and Packaging display (including partial-ready orders)
    */
-  app.get('/live', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/live', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'cook', 'packer', 'superadmin')] }, async (request, reply) => {
     const queues = await withTenantContext(request.user!.sub, (db) =>
       OrderService.getLiveOrders(db, request.user!.sub),
     );
@@ -113,7 +113,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     });
   });
 
-  app.get('/active', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/active', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'cook', 'packer', 'superadmin')] }, async (request, reply) => {
     const queues = await withTenantContext(request.user!.sub, (db) =>
       OrderService.getLiveOrders(db, request.user!.sub),
     );
@@ -128,7 +128,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * GET /api/v1/orders
    * Retrieves order list/history with per-item fulfillment status & counts
    */
-  app.get('/', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const query = validateSchema(OrderHistoryQuerySchema, request.query || {});
 
     const result = await withTenantContext(request.user!.sub, (db) =>
@@ -153,7 +153,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * GET /api/v1/orders/qr-pending
    * Lists QR self-orders awaiting counter payment confirmation
    */
-  app.get('/qr-pending', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/qr-pending', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const orders = await withTenantContext(request.user!.sub, (db) =>
       OrderService.listPendingQrOrders(db, request.user!.sub),
     );
@@ -164,7 +164,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * GET /api/v1/orders/:id/payment-proof
    * Authenticated tenant-only proof image endpoint
    */
-  app.get('/:id/payment-proof', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/:id/payment-proof', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const { id } = validateSchema(OrderIdParamSchema, request.params);
     const { buffer, contentType } = await withTenantContext(request.user!.sub, (db) =>
       OrderService.getPaymentProofFile(db, request.user!.sub, id),
@@ -227,7 +227,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * GET /api/v1/orders/history
    * Retrieves order history with optional filtering
    */
-  app.get('/history', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/history', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const query = validateSchema(OrderHistoryQuerySchema, request.query || {});
 
     const result = await withTenantContext(request.user!.sub, (db) =>
@@ -283,7 +283,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * GET /api/v1/orders/:id
    * Retrieves order details with item breakdown
    */
-  app.get('/:id', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.get('/:id', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const params = validateSchema(OrderIdParamSchema, request.params);
 
     const order = await withTenantContext(request.user!.sub, (db) =>
@@ -300,7 +300,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * PATCH /api/v1/orders/:orderId/items/:itemId/fulfillment
    * Toggles per-item kitchenReady / packagingReady and runs auto-transition rules
    */
-  app.patch('/:orderId/items/:itemId/fulfillment', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.patch('/:orderId/items/:itemId/fulfillment', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'cook', 'packer', 'superadmin')] }, async (request, reply) => {
     const params = validateSchema(OrderItemFulfillmentParamsSchema, request.params);
     const body = validateSchema(OrderItemFulfillmentBodySchema, request.body);
 
@@ -325,7 +325,7 @@ export const orderRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * PATCH /api/v1/orders/:id/status
    * Advances order through state machine (preparing -> ready -> served)
    */
-  app.patch('/:id/status', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.patch('/:id/status', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'cook', 'packer', 'superadmin')] }, async (request, reply) => {
     const params = validateSchema(OrderIdParamSchema, request.params);
     const body = validateSchema(UpdateOrderStatusSchema, request.body);
 

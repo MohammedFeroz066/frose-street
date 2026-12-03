@@ -16,6 +16,7 @@ const PROOF_DIR = path.join(ROOT, '_e2e_proof_screenshots');
 const PROD_PROOF_DIR = path.join(ROOT, '_prod_readiness_screenshots');
 const QR_SAAS_PROOF_DIR = path.join(ROOT, '_qr_saas_screenshots');
 const QR_UX_PATCH_PROOF_DIR = path.join(ROOT, '_qr_ux_patch_screenshots');
+const PAIR_KIOSK_PROOF_DIR = path.join(ROOT, '_pair_kiosk_screenshots');
 
 const MOBILE_VIEWPORTS = [
   { name: '360x800', width: 360, height: 800 },
@@ -1195,6 +1196,180 @@ async function runRealDbGate11(browser, baseUrl, failures) {
   }
 }
 
+async function runRealDbGate12(browser, baseUrl, failures) {
+  const tag = 'Gate 12 (390x844)';
+  fs.mkdirSync(PAIR_KIOSK_PROOF_DIR, { recursive: true });
+  const viewport = { width: 390, height: 844 };
+
+  const vendorContext = await browser.newContext({ viewport, hasTouch: true, isMobile: true });
+  const kitchenContext = await browser.newContext({ viewport, hasTouch: true, isMobile: true });
+  const packContext = await browser.newContext({ viewport, hasTouch: true, isMobile: true });
+
+  const vPage = await vendorContext.newPage();
+  const kPage = await kitchenContext.newPage();
+  const pPage = await packContext.newPage();
+
+  const unexpected5xx = [];
+  const errors = [];
+  let allowExpected401Or403 = false;
+
+  [vPage, kPage, pPage].forEach((p) => {
+    p.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+    p.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const txt = msg.text();
+        if (allowExpected401Or403 && (txt.includes('401') || txt.includes('403'))) return;
+        errors.push(`console.error: ${txt}`);
+      }
+    });
+    p.on('response', (res) => {
+      if (res.status() >= 500) unexpected5xx.push(`${res.status()} ${res.url()}`);
+    });
+  });
+
+  try {
+    // 1. Register fresh owner stall
+    const randPhone = `95${Math.floor(10000000 + Math.random() * 89999999)}`;
+    await vPage.goto(`${baseUrl}/login.html`, { waitUntil: 'domcontentloaded' });
+    const regResult = await vPage.evaluate(async ({ phone }) => {
+      const res = await fetch('/api/v1/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          phone,
+          password: 'Gate12Pass@2026',
+          businessName: 'Gate12 Kiosk Stall',
+          ownerName: 'Gate12 Owner',
+          city: 'Hyderabad',
+          edition: 'cloud',
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body.vendor) {
+        localStorage.setItem('frose_session_active', '1');
+        localStorage.setItem('frose_current_vendor', JSON.stringify(body.vendor));
+      }
+      return { ok: res.ok, status: res.status };
+    }, { phone: randPhone });
+
+    if (!regResult.ok) {
+      failures.push(`[Gate 12 Setup] ${tag}: Failed to register stall (${regResult.status})`);
+      return;
+    }
+
+    // 2. Owner opens Settings and generates Kitchen Pairing QR
+    await vPage.goto(`${baseUrl}/billing.html`, { waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]', { timeout: 8000 });
+    await vPage.locator('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]').click();
+    await vPage.waitForSelector('#btn-pair-kitchen-qr', { timeout: 8000 });
+    await vPage.locator('#btn-pair-kitchen-qr').click();
+    await vPage.waitForSelector('#device-pairing-sheet.active #btn-copy-pairing-link[data-pair-url]', { timeout: 8000 });
+    const kitchenPairUrl = await vPage.locator('#btn-copy-pairing-link').getAttribute('data-pair-url');
+    await vPage.screenshot({ path: path.join(PAIR_KIOSK_PROOF_DIR, '01-settings-pairing-qr.png') });
+    await vPage.keyboard.press('Escape');
+
+    if (!kitchenPairUrl || !kitchenPairUrl.includes('?pair=')) {
+      failures.push(`[Gate 12A QR] ${tag}: Invalid kitchen pair URL: ${kitchenPairUrl}`);
+      return;
+    }
+
+    // 3. 12A: Fresh isolated phone visits kitchenPairUrl -> zero login, ?pair= scrubbed, kiosk header
+    await kPage.goto(kitchenPairUrl, { waitUntil: 'domcontentloaded' });
+    await kPage.waitForSelector('#kds-kiosk-pill', { state: 'visible', timeout: 10000 });
+    await kPage.waitForFunction(() => !window.location.search.includes('pair='), { timeout: 6000 });
+
+    if (kPage.url().includes('/login')) {
+      failures.push(`[Gate 12A NoLogin] ${tag}: Kitchen pairing bounced to /login`);
+    }
+    const kBackVisible = await kPage.locator('#btn-kitchen-back').isVisible();
+    const kStationsVisible = await kPage.locator('#btn-open-station').isVisible();
+    const kDisconnectVisible = await kPage.locator('#btn-kiosk-disconnect').isVisible();
+    if (kBackVisible || kStationsVisible || !kDisconnectVisible) {
+      failures.push(`[Gate 12A Header] ${tag}: backVisible=${kBackVisible} stationsVisible=${kStationsVisible} disconnectVisible=${kDisconnectVisible}`);
+    }
+    await kPage.waitForTimeout(800);
+    await kPage.screenshot({ path: path.join(PAIR_KIOSK_PROOF_DIR, '02-kitchen-kiosk-mode.png') });
+
+    // 4. 12B: Strict Kiosk UI & API Lockdown
+    for (const forbiddenRoute of ['/billing.html', '/index.html', '/packaging.html']) {
+      await kPage.goto(`${baseUrl}${forbiddenRoute}`, { waitUntil: 'domcontentloaded' });
+      await kPage.waitForFunction(() => window.location.pathname.endsWith('/kitchen.html'), { timeout: 6000 });
+    }
+
+    allowExpected401Or403 = true;
+    const apiBlockCheck = await kPage.evaluate(async () => {
+      const r1 = await fetch('/api/v1/galla/report', { credentials: 'same-origin' });
+      const r2 = await fetch('/api/v1/orders/qr-pending', { credentials: 'same-origin' });
+      const r3 = await fetch('/api/v1/menu', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-FROSE-CSRF': '1' },
+        body: JSON.stringify({ name: 'Hack', pricePaise: 100 }),
+      });
+      return [r1.status, r2.status, r3.status];
+    });
+    allowExpected401Or403 = false;
+    if (apiBlockCheck.some((s) => s !== 403)) {
+      failures.push(`[Gate 12B RBAC] ${tag}: Expected [403,403,403], got ${JSON.stringify(apiBlockCheck)}`);
+    }
+
+    // 5. 12C: Packaging Passwordless Pairing & Isolation
+    await vPage.locator('#btn-pair-packer-qr').click();
+    await vPage.waitForSelector('#device-pairing-sheet.active #btn-copy-pairing-link[data-pair-url]', { timeout: 8000 });
+    const packPairUrl = await vPage.locator('#btn-copy-pairing-link').getAttribute('data-pair-url');
+    await vPage.keyboard.press('Escape');
+
+    await pPage.goto(packPairUrl, { waitUntil: 'domcontentloaded' });
+    await pPage.waitForSelector('#pack-kiosk-pill', { state: 'visible', timeout: 10000 });
+    await pPage.waitForFunction(() => !window.location.search.includes('pair='), { timeout: 6000 });
+    if (pPage.url().includes('/login')) {
+      failures.push(`[Gate 12C NoLogin] ${tag}: Packaging pairing bounced to /login`);
+    }
+    await pPage.waitForTimeout(800);
+    await pPage.screenshot({ path: path.join(PAIR_KIOSK_PROOF_DIR, '03-packaging-kiosk-mode.png') });
+
+    for (const forbiddenRoute of ['/kitchen.html', '/billing.html']) {
+      await pPage.goto(`${baseUrl}${forbiddenRoute}`, { waitUntil: 'domcontentloaded' });
+      await pPage.waitForFunction(() => window.location.pathname.endsWith('/packaging.html'), { timeout: 6000 });
+    }
+
+    // 6. 12D: Instant Owner Revocation
+    await vPage.reload({ waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]', { timeout: 8000 });
+    await vPage.locator('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]').click();
+    await vPage.waitForSelector('button:has-text("Revoke")', { timeout: 8000 });
+    // Revoke the Kitchen Display (last or matching row)
+    const revokeTarget = vPage.locator('.pos-cart-row', { hasText: 'Kitchen' }).locator('button:has-text("Revoke")').first();
+    await revokeTarget.click();
+    await vPage.waitForTimeout(400);
+
+    allowExpected401Or403 = true;
+    await kPage.waitForSelector('#frose-kiosk-status-overlay', { timeout: 8000 });
+    const revokedText = await kPage.locator('#frose-kiosk-status-overlay').innerText();
+    if (!revokedText.includes('Access Revoked by Owner')) {
+      failures.push(`[Gate 12D Overlay] ${tag}: Expected "Access Revoked by Owner", got "${revokedText}"`);
+    }
+    await kPage.screenshot({ path: path.join(PAIR_KIOSK_PROOF_DIR, '04-kitchen-revoked-screen.png') });
+
+    const postRevokeStatus = await kPage.evaluate(async () => {
+      const r = await fetch('/api/v1/orders/live', { credentials: 'same-origin' });
+      return { status: r.status, body: await r.json().catch(() => ({})) };
+    });
+    allowExpected401Or403 = false;
+    if (postRevokeStatus.status !== 401 || postRevokeStatus.body?.code !== 'DEVICE_REVOKED') {
+      failures.push(`[Gate 12D API] ${tag}: Expected 401 DEVICE_REVOKED, got ${JSON.stringify(postRevokeStatus)}`);
+    }
+
+    if (unexpected5xx.length > 0) failures.push(`[Gate 12 5xx] ${tag}: ${unexpected5xx.join(' | ')}`);
+    if (errors.length > 0) failures.push(`[Gate 12 ConsoleErrors] ${tag}: ${errors.join(' | ')}`);
+  } finally {
+    await vendorContext.close();
+    await kitchenContext.close();
+    await packContext.close();
+  }
+}
+
 async function main() {
   fs.mkdirSync(PROOF_DIR, { recursive: true });
   fs.mkdirSync(PROD_PROOF_DIR, { recursive: true });
@@ -1212,6 +1387,7 @@ async function main() {
     await runAuthNavLifecycleGate(browser, server.baseUrl, failures);
     await runRealDbGate10(browser, server.baseUrl, failures);
     await runRealDbGate11(browser, server.baseUrl, failures);
+    await runRealDbGate12(browser, server.baseUrl, failures);
   } finally {
     await browser.close();
     await server.stop();
@@ -1221,7 +1397,7 @@ async function main() {
     console.error(`E2E FLOWS FAILED (${failures.length} issues):\n` + failures.join('\n'));
     process.exit(1);
   }
-  console.log('ALL GATE 8, GATE 9, GATE 10 & GATE 11 (REAL-DB) E2E BUSINESS FLOWS PASSED WITH 0 FAILURES.');
+  console.log('ALL GATE 8, GATE 9, GATE 10, GATE 11 & GATE 12 (REAL-DB) E2E BUSINESS FLOWS PASSED WITH 0 FAILURES.');
 }
 
 main().catch((err) => {

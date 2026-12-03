@@ -342,7 +342,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * POST /api/v1/auth/setup-pin
    * Sets up 4-digit quick PIN for the authenticated vendor
    */
-  app.post('/setup-pin', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.post('/setup-pin', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const body = validateSchema(SetupPinSchema, request.body);
 
     await withTenantContext(request.user!.sub, (db) =>
@@ -359,7 +359,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * POST /api/v1/auth/verify-pin
    * Verifies 4-digit quick PIN for the authenticated vendor session with lockout protection
    */
-  app.post('/verify-pin', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.post('/verify-pin', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const body = validateSchema(VerifyPinSchema, request.body);
 
     const { vendor, refreshToken } = await withTenantContext(request.user!.sub, async (db) => {
@@ -442,7 +442,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
    * POST /api/v1/auth/biometric/register
    * Registers a fingerprint / FaceID WebAuthn passkey credential
    */
-  app.post('/biometric/register', { preHandler: [requireAuth] }, async (request, reply) => {
+  app.post('/biometric/register', { preHandler: [requireAuth, requireRole('owner', 'cashier', 'superadmin')] }, async (request, reply) => {
     const body = validateSchema(BiometricRegisterSchema, request.body);
 
     const credential = await withTenantContext(request.user!.sub, (db) =>
@@ -512,10 +512,41 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     );
 
     if (!vendor) {
+      if (request.user!.role === 'superadmin') {
+        return reply.status(200).send({
+          vendorId: request.user!.sub,
+          id: request.user!.sub,
+          businessName: request.user!.businessName || 'FROSE Platform HQ',
+          role: 'superadmin',
+          isSuperadmin: true,
+          isDevice: false,
+          lockedPortal: null,
+        });
+      }
       throw AppError.notFound('Vendor profile not found', 'VENDOR_NOT_FOUND');
     }
 
+    if (request.user!.isDevice === true || request.user!.deviceId) {
+      const lockedPortal =
+        request.user!.role === 'cook'
+          ? '/kitchen.html'
+          : request.user!.role === 'packer'
+            ? '/packaging.html'
+            : '/billing.html';
+      return reply.status(200).send({
+        vendorId: vendor.id,
+        id: vendor.id,
+        businessName: vendor.business_name,
+        role: request.user!.role,
+        isDevice: true,
+        deviceId: request.user!.deviceId ?? null,
+        lockedPortal,
+        featureFlags: normalizeFeatureFlags(vendor.feature_flags),
+      });
+    }
+
     return reply.status(200).send({
+      vendorId: vendor.id,
       id: vendor.id,
       phone: vendor.phone,
       businessName: vendor.business_name,
@@ -535,6 +566,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       qrOrderingPaused: Boolean(vendor.qr_ordering_paused),
       ...formatVendorCompliance(vendor),
       role: request.user!.role,
+      isDevice: false,
+      lockedPortal: null,
     });
   });
 

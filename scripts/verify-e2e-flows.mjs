@@ -1288,6 +1288,7 @@ async function runRealDbGate12(browser, baseUrl, failures) {
     if (kBackVisible || kStationsVisible || !kDisconnectVisible) {
       failures.push(`[Gate 12A Header] ${tag}: backVisible=${kBackVisible} stationsVisible=${kStationsVisible} disconnectVisible=${kDisconnectVisible}`);
     }
+    await kPage.waitForTimeout(800);
     await kPage.screenshot({ path: path.join(PAIR_KIOSK_PROOF_DIR, '02-kitchen-kiosk-mode.png') });
 
     // 4. 12B: Strict Kiosk UI & API Lockdown
@@ -1325,6 +1326,7 @@ async function runRealDbGate12(browser, baseUrl, failures) {
     if (pPage.url().includes('/login')) {
       failures.push(`[Gate 12C NoLogin] ${tag}: Packaging pairing bounced to /login`);
     }
+    await pPage.waitForTimeout(800);
     await pPage.screenshot({ path: path.join(PAIR_KIOSK_PROOF_DIR, '03-packaging-kiosk-mode.png') });
 
     for (const forbiddenRoute of ['/kitchen.html', '/billing.html']) {

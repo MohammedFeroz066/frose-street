@@ -65,16 +65,32 @@
       var existing = document.getElementById('frose-kiosk-status-overlay');
       if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
 
+      var theme = (document.documentElement && document.documentElement.getAttribute('data-theme')) || 'light';
+      var isDark = theme === 'dark';
+      var pageBg = isDark ? '#0F172A' : '#F8FAFC';
+      var cardBg = isDark ? '#1E293B' : '#FFFFFF';
+      var borderCol = isDark ? '#334155' : '#E2E8F0';
+      var titleCol = isDark ? '#F8FAFC' : '#0F172A';
+      var subCol = isDark ? '#CBD5E1' : '#475569';
+
       var overlay = document.createElement('div');
       overlay.id = 'frose-kiosk-status-overlay';
       overlay.setAttribute('role', 'alertdialog');
       overlay.setAttribute('aria-modal', 'true');
       overlay.style.cssText =
-        'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg-page,#F8FAFC);color:var(--text-primary,#0F172A);font-family:Inter,system-ui,-apple-system,sans-serif;';
+        'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;background:' +
+        pageBg +
+        ';color:' +
+        titleCol +
+        ';font-family:Inter,system-ui,-apple-system,sans-serif;';
 
       var card = document.createElement('div');
       card.style.cssText =
-        'width:100%;max-width:400px;background:var(--bg-card,#FFFFFF);border:1px solid var(--border-subtle,#E2E8F0);border-radius:20px;padding:28px 24px;text-align:center;box-shadow:0 20px 50px rgba(15,23,42,0.12);display:flex;flex-direction:column;align-items:center;gap:14px;';
+        'width:100%;max-width:400px;background:' +
+        cardBg +
+        ';border:1px solid ' +
+        borderCol +
+        ';border-radius:20px;padding:28px 24px;text-align:center;box-shadow:0 20px 50px rgba(15,23,42,0.16);display:flex;flex-direction:column;align-items:center;gap:14px;';
 
       var badge = document.createElement('div');
       var isWarn = iconKind === 'revoked' || iconKind === 'error';
@@ -125,11 +141,11 @@
       badge.appendChild(svg);
 
       var h1 = document.createElement('h1');
-      h1.style.cssText = 'margin:0;font-size:20px;font-weight:800;letter-spacing:-0.02em;color:var(--text-primary,#0F172A);';
+      h1.style.cssText = 'margin:0;font-size:20px;font-weight:800;letter-spacing:-0.02em;color:' + titleCol + ';';
       h1.textContent = titleText;
 
       var p = document.createElement('p');
-      p.style.cssText = 'margin:0;font-size:14px;line-height:1.5;color:var(--text-muted,#475569);';
+      p.style.cssText = 'margin:0;font-size:14px;line-height:1.5;color:' + subCol + ';';
       p.textContent = subtitleText;
 
       card.appendChild(badge);

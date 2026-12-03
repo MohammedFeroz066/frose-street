@@ -1170,6 +1170,7 @@
           el('button', {
             type: 'button',
             id: 'btn-copy-pairing-link',
+            'data-pair-url': pairUrl,
             class: 'saas-btn saas-btn-secondary saas-btn-block',
             style: 'min-height: 44px;',
             on: {

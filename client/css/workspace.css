@@ -915,3 +915,107 @@
   background: var(--bg-subtle);
   font-size: 13px;
 }
+
+/* QR-UX-02: Online Orders Header Trigger, Unread Badge & Slide-Over Drawer */
+.online-orders-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  width: auto;
+}
+
+.online-orders-trigger[hidden] {
+  display: none !important;
+}
+
+.online-orders-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .online-orders-trigger {
+    width: 44px;
+    padding: 0;
+  }
+  .online-orders-label {
+    display: none;
+  }
+}
+
+.online-orders-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #10B981;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+  border: 2px solid var(--bg-surface);
+  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.35);
+  pointer-events: none;
+}
+
+.online-orders-badge[hidden] {
+  display: none !important;
+}
+
+@keyframes qrBadgePulse {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+
+.online-orders-badge.is-pulsing {
+  animation: qrBadgePulse 0.45s ease-out;
+}
+
+.online-orders-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.online-orders-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qr-ref-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #0F172A;
+  color: #FCD34D;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.online-orders-empty {
+  text-align: center;
+  padding: 36px 16px;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}

@@ -58,6 +58,25 @@ export const publicOrderRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  app.post(
+    '/stalls/:slug/orders',
+    {
+      config: {
+        rateLimit: {
+          max: 20,
+          timeWindow: '1 minute',
+        },
+      },
+    },
+    async (request, reply) => {
+      const { slug } = validateSchema(SlugParamSchema, request.params);
+      const rawBody = (request.body && typeof request.body === 'object') ? request.body as Record<string, unknown> : {};
+      const body = validateSchema(CreatePublicOrderSchema, { ...rawBody, slug });
+      const result = await PublicOrderService.createPublicOrder(body);
+      return reply.status(201).send(result);
+    },
+  );
+
   app.get('/orders/:trackingToken', async (request, reply) => {
     const { trackingToken } = validateSchema(TrackingTokenParamSchema, request.params);
     const result = await PublicOrderService.getPublicOrderByToken(trackingToken);

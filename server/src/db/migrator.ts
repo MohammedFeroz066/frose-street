@@ -26,6 +26,7 @@ import * as m022 from './migrations/022_reports_pin_and_item_fulfillment.js';
 import * as m023 from './migrations/023_menu_categories.js';
 import * as m024 from './migrations/024_vendor_upi_ids.js';
 import * as m025 from './migrations/025_saas_qr_ordering_and_tables.js';
+import * as m026 from './migrations/026_qr_ref_code.js';
 
 export const allMigrations: Record<string, Migration> = {
   '001_create_vendors': m001,
@@ -53,6 +54,7 @@ export const allMigrations: Record<string, Migration> = {
   '023_menu_categories': m023,
   '024_vendor_upi_ids': m024,
   '025_saas_qr_ordering_and_tables': m025,
+  '026_qr_ref_code': m026,
 };
 
 export class StaticMigrationProvider implements MigrationProvider {

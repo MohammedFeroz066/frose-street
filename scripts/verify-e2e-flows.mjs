@@ -15,6 +15,7 @@ const ROOT = process.cwd();
 const PROOF_DIR = path.join(ROOT, '_e2e_proof_screenshots');
 const PROD_PROOF_DIR = path.join(ROOT, '_prod_readiness_screenshots');
 const QR_SAAS_PROOF_DIR = path.join(ROOT, '_qr_saas_screenshots');
+const QR_UX_PATCH_PROOF_DIR = path.join(ROOT, '_qr_ux_patch_screenshots');
 
 const MOBILE_VIEWPORTS = [
   { name: '360x800', width: 360, height: 800 },
@@ -843,6 +844,7 @@ async function runRealDbGate11(browser, baseUrl, failures) {
   const vp = { name: '390x844', width: 390, height: 844 };
   const tag = `Gate 11 SaaS QR [${vp.name}]`;
   fs.mkdirSync(QR_SAAS_PROOF_DIR, { recursive: true });
+  fs.mkdirSync(QR_UX_PATCH_PROOF_DIR, { recursive: true });
 
   // Mint ephemeral Super Admin JWT using jose directly (no hardcoded admin credentials)
   const dotenv = await import('dotenv');
@@ -941,9 +943,9 @@ async function runRealDbGate11(browser, baseUrl, failures) {
     // Verify billing.html hides QR UI when flag is false
     await vPage.goto(`${baseUrl}/billing.html`, { waitUntil: 'domcontentloaded' });
     await vPage.waitForSelector('.saas-bottom-nav .saas-nav-tab[data-tab="settings"]', { timeout: 8000 });
-    const approvalsVisibleDisabled = await vPage.locator('#qr-approvals-strip').isVisible();
-    if (approvalsVisibleDisabled) {
-      failures.push(`[Gate 11A Billing] ${tag}: QR approvals strip visible when qr_self_ordering is false`);
+    const triggerVisibleDisabled = await vPage.locator('#btn-online-orders-trigger').isVisible();
+    if (triggerVisibleDisabled) {
+      failures.push(`[Gate 11A Billing] ${tag}: Online Orders trigger visible when qr_self_ordering is false`);
     }
 
     // Super Admin enables all 5 SaaS Feature Flags in admin.html
@@ -1006,9 +1008,14 @@ async function runRealDbGate11(browser, baseUrl, failures) {
     await vPage.waitForSelector('#sett-tables-list [data-table-id]', { timeout: 8000 });
     await vPage.screenshot({ path: path.join(QR_SAAS_PROOF_DIR, '06-stall-settings-qr-tables.png') });
 
-    // Switch Vendor back to Bill tab so QR Approvals strip is visible
-    await vPage.locator('.saas-bottom-nav .saas-nav-tab[data-tab="bill"]').click();
-    await vPage.waitForSelector('#tab-panel-bill.active', { timeout: 6000 });
+    // Switch Vendor back to Bill tab, reload to show real menu grid, & record menu grid top Y before QR orders arrive
+    await vPage.reload({ waitUntil: 'domcontentloaded' });
+    await vPage.waitForSelector('#pos-dishes-grid', { timeout: 8000 });
+    await vPage.waitForSelector('#btn-online-orders-trigger:not([hidden])', { timeout: 8000 });
+    const menuGridTopBefore = await vPage.evaluate(() => {
+      const el = document.getElementById('pos-dishes-grid');
+      return el ? el.getBoundingClientRect().top : -1;
+    });
 
     // 11B: Customer visits /order/:slug -> Phone Gate -> Live Menu -> Split + Proof Checkout
     await cPage.goto(`${baseUrl}/order/${encodeURIComponent(stallSlug)}`, { waitUntil: 'domcontentloaded' });
@@ -1041,6 +1048,15 @@ async function runRealDbGate11(browser, baseUrl, failures) {
     await cPage.locator('#btn-qr-submit-order').click();
     await cPage.waitForSelector('#qr-tracker-screen:not([hidden])', { timeout: 8000 });
     await cPage.waitForSelector('#qr-tracker-awaiting:not([hidden])', { timeout: 5000 });
+    const awaitingRefCode = (await cPage.locator('#qr-awaiting-ref-code').textContent() || '').trim();
+    if (!/^QR-[1-9]\d{2}$/.test(awaitingRefCode)) {
+      failures.push(`[Gate 11B RefCode] ${tag}: Expected 3-digit QR-XXX ID, got "${awaitingRefCode}"`);
+    }
+    const confirmedVisibleEarly = await cPage.locator('#qr-tracker-confirmed').isVisible();
+    if (confirmedVisibleEarly) {
+      failures.push(`[Gate 11B TokenGate] ${tag}: Confirmed Token # shown before counter approval`);
+    }
+    await cPage.screenshot({ path: path.join(QR_UX_PATCH_PROOF_DIR, '01-customer-awaiting-qr-ref-id.png') });
 
     const liveBefore = await vPage.evaluate(async () => {
       const r = await fetch('/api/v1/orders/live', { credentials: 'same-origin' });
@@ -1050,10 +1066,46 @@ async function runRealDbGate11(browser, baseUrl, failures) {
       failures.push(`[Gate 11B Gate] ${tag}: Unapproved QR order leaked into Kitchen/Packaging`);
     }
 
-    // 11C: Counter Approval in billing.html -> Live Customer Tick + KDS/Packaging
-    await vPage.waitForSelector('#qr-approvals-strip [data-qr-pending-id]', { timeout: 10000 });
+    // 11C: Dedicated Online Orders Badge + Zero Menu Shift + Slide-Over Drawer Approval
+    await vPage.waitForSelector('#online-orders-unread-badge:not([hidden])', { timeout: 10000 });
+    const badgeCountText = (await vPage.locator('#online-orders-unread-badge').textContent() || '').trim();
+    if (badgeCountText !== '1') {
+      failures.push(`[Gate 11C Badge] ${tag}: Expected unread badge "1", got "${badgeCountText}"`);
+    }
+    const menuGridTopAfter = await vPage.evaluate(() => {
+      const el = document.getElementById('pos-dishes-grid');
+      return el ? el.getBoundingClientRect().top : -1;
+    });
+    if (menuGridTopBefore < 0 || Math.abs(menuGridTopAfter - menuGridTopBefore) > 0.5) {
+      failures.push(`[Gate 11C ZeroShift] ${tag}: Menu grid shifted from ${menuGridTopBefore} to ${menuGridTopAfter}`);
+    }
+    await vPage.screenshot({ path: path.join(QR_UX_PATCH_PROOF_DIR, '02-billing-online-orders-badge-zero-shift.png') });
+
+    // Check 360x800 trigger collision-free & hit-test
+    await vPage.setViewportSize({ width: 360, height: 800 });
+    await vPage.locator('#btn-online-orders-trigger').click({ trial: true });
+    await vPage.setViewportSize({ width: vp.width, height: vp.height });
+
+    // Open Online Orders drawer -> verify QR-XXX card -> Escape closes cleanly -> reopen & approve
+    await vPage.locator('#btn-online-orders-trigger').click();
+    await vPage.waitForSelector('#online-orders-drawer.active', { timeout: 6000 });
+    await vPage.waitForSelector(`#online-orders-drawer [data-qr-ref-badge="${awaitingRefCode}"]`, { timeout: 6000 });
+    await vPage.screenshot({ path: path.join(QR_UX_PATCH_PROOF_DIR, '03-billing-online-orders-drawer-open.png') });
     await vPage.screenshot({ path: path.join(QR_SAAS_PROOF_DIR, '03-counter-qr-payment-approval.png') });
-    await vPage.locator('#qr-approvals-strip [data-qr-approve]').first().click();
+
+    await vPage.keyboard.press('Escape');
+    await vPage.waitForSelector('#online-orders-drawer.active', { state: 'detached', timeout: 5000 });
+    const stillOnBill = await vPage.locator('#tab-panel-bill.active').isVisible();
+    if (!stillOnBill) {
+      failures.push(`[Gate 11C Escape] ${tag}: Pressing Escape on Online Orders drawer left Bill tab`);
+    }
+
+    await vPage.locator('#btn-online-orders-trigger').click();
+    await vPage.waitForSelector('#online-orders-drawer.active', { timeout: 6000 });
+    await vPage.locator('#online-orders-drawer [data-qr-approve]').first().click();
+    await vPage.waitForSelector('#online-orders-unread-badge', { state: 'hidden', timeout: 8000 });
+    await vPage.keyboard.press('Escape');
+    await vPage.waitForSelector('#online-orders-drawer.active', { state: 'detached', timeout: 5000 });
 
     await cPage.waitForSelector('#qr-tracker-confirmed:not([hidden])', { timeout: 8000 });
     const assignedTokenText = await cPage.locator('#qr-tracker-token').textContent();
@@ -1119,8 +1171,10 @@ async function runRealDbGate11(browser, baseUrl, failures) {
     await cPage.waitForSelector('#qr-tracker-awaiting:not([hidden])', { timeout: 8000 });
 
     await vPage.goto(`${baseUrl}/billing.html`, { waitUntil: 'domcontentloaded' });
-    await vPage.waitForSelector('#qr-approvals-strip [data-qr-approve]', { timeout: 10000 });
-    await vPage.locator('#qr-approvals-strip [data-qr-approve]').first().click();
+    await vPage.waitForSelector('#online-orders-unread-badge:not([hidden])', { timeout: 10000 });
+    await vPage.locator('#btn-online-orders-trigger').click();
+    await vPage.waitForSelector('#online-orders-drawer.active [data-qr-approve]', { timeout: 8000 });
+    await vPage.locator('#online-orders-drawer [data-qr-approve]').first().click();
     await cPage.waitForSelector('#qr-tracker-confirmed:not([hidden])', { timeout: 8000 });
 
     await vPage.goto(`${baseUrl}/kitchen.html`, { waitUntil: 'domcontentloaded' });

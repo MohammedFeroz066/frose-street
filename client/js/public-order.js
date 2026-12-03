@@ -335,6 +335,7 @@
   function renderTrackerOrder(order) {
     showOnlyScreen('qr-tracker-screen');
     var awaitingEl = document.getElementById('qr-tracker-awaiting');
+    var awaitingRefEl = document.getElementById('qr-awaiting-ref-code');
     var confirmedEl = document.getElementById('qr-tracker-confirmed');
     var rejectedEl = document.getElementById('qr-tracker-rejected');
     var tokenEl = document.getElementById('qr-tracker-token');
@@ -344,6 +345,7 @@
 
     var approval = order.paymentApprovalStatus || 'AWAITING_PAYMENT_APPROVAL';
     if (awaitingEl) awaitingEl.hidden = approval !== 'AWAITING_PAYMENT_APPROVAL';
+    if (awaitingRefEl && order.qrRefCode) awaitingRefEl.textContent = order.qrRefCode;
     if (confirmedEl) confirmedEl.hidden = approval !== 'APPROVED';
     if (rejectedEl) rejectedEl.hidden = approval !== 'REJECTED';
 
@@ -369,6 +371,9 @@
       clear(metaEl);
       var modeLabel = order.orderSource === 'QR_DINE_IN' && order.tableLabel ? 'DINE-IN · ' + order.tableLabel : 'PARCEL';
       metaEl.appendChild(el('span', { class: 'qr-context-badge' }, [modeLabel]));
+      if (order.qrRefCode && approval === 'APPROVED') {
+        metaEl.appendChild(el('span', { class: 'qr-mono' }, ['Ref: ' + order.qrRefCode]));
+      }
       metaEl.appendChild(el('span', { class: 'qr-mono' }, [formatRupees(order.totalPaise) + ' (' + String(order.paymentMethod || '').toUpperCase() + ')']));
       if (order.hasProof) {
         metaEl.appendChild(el('span', { class: 'qr-context-badge' }, ['Proof Attached']));

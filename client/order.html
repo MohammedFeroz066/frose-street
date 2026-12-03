@@ -168,7 +168,11 @@
       <div id="qr-tracker-awaiting" class="qr-tracker-state">
         <div class="qr-pulse-dot"></div>
         <h1 class="qr-gate-heading">Awaiting Counter Confirmation...</h1>
-        <p class="qr-gate-sub">Please wait a moment while the stall counter confirms your payment.</p>
+        <div class="qr-ref-hero" id="qr-awaiting-ref-card">
+          <div class="qr-ref-label">ORDER ID</div>
+          <div class="qr-ref-code" id="qr-awaiting-ref-code">QR-000</div>
+        </div>
+        <p class="qr-gate-sub">Tell or show this 3-digit ID at the counter to confirm payment. Your Token # will appear once approved.</p>
       </div>
 
       <div id="qr-tracker-confirmed" class="qr-tracker-state" hidden>

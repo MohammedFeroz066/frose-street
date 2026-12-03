@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto';
+
 export type VendorFeatureFlags = {
   qr_self_ordering: boolean;
   qr_dine_in_tables: boolean;
@@ -61,4 +63,8 @@ export function toTenDigitIndianPhone(raw: unknown): string | null {
   const norm = normalizeIndianPhone(raw);
   if (!norm) return null;
   return norm.slice(2);
+}
+
+export function generateQrRefCode(): string {
+  return `QR-${randomInt(100, 1000)}`;
 }

@@ -115,6 +115,7 @@ describe('Phase 3 Acceptance: Database Schema & Migrations', () => {
         '023_menu_categories',
         '024_vendor_upi_ids',
         '025_saas_qr_ordering_and_tables',
+        '026_qr_ref_code',
       ]);
     });
   });
